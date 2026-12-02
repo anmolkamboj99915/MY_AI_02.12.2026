@@ -49,7 +49,7 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (22 test methods across these files).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (23 test methods across these files).
 
 **Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
 
@@ -60,8 +60,9 @@ Regression tests added in `webapp/apps/generator/tests.py` cover request validat
 - `job_manager/v1/store.py` stores jobs in the process-local `JOBS = {}` dictionary. State is not durable across restarts and is not shared between worker processes.
 - The view dispatches a daemon thread. Process shutdown can interrupt work; durable retry, cancellation and backpressure are not provided by this mechanism.
 - A thread-start exception occurred after the pending job was created. This branch now calls `JobManager.fail_job()` before returning the existing HTTP 500 response.
+- `run_generation_job()` originally called `ensure_and_start_job()` outside its execution exception handler. If initialization raised, the thread could exit while the job remained pending. This branch now catches initialization failures, marks the job failed and re-raises; a targeted test was added.
 - `generate_project()` returns an explicit `success` or `failed` status. `job_executor.py` now treats only a dictionary with `status='success'` as completion; failed, unknown-status and non-dictionary results mark the job failed. The task wrapper no longer logs a returned failure as a successful completion.
-- Regression coverage now includes dispatch success/failure, job-status HTTP behavior and explicit generation-result acceptance.
+- Regression coverage now includes dispatch success/failure, initialization failure, job-status HTTP behavior, prompt-log redaction, and explicit generation-result acceptance.
 
 ## Local verification commands
 
@@ -74,4 +75,4 @@ python manage.py test apps.generator apps.health
 
 ## Next audit target
 
-Complete Stage 3 by tracing every job-state transition and status response, then test thread-start failure and worker exceptions. Only after that proceed to Stage 4 dispatch/orchestration.
+Complete Stage 3 by tracing job-state transitions, ownership/access to status records, stale-job cleanup and worker crash behavior. Then review Stage 4 dispatch/concurrency limits. The in-memory store and daemon-thread architecture remain unresolved; do not replace them with a queue or database store without confirming the intended deployment and persistence requirements.
