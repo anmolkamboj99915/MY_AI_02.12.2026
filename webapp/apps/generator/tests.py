@@ -1,5 +1,5 @@
 import json
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 
 from django.test import RequestFactory, SimpleTestCase
 
@@ -159,6 +159,28 @@ class GenerateViewDispatchTests(SimpleTestCase):
         create_job.assert_called_once()
         fail_job.assert_called_once()
         self.assertIn("Background worker dispatch failed", fail_job.call_args.args[1])
+
+    def test_raw_prompt_content_is_not_written_to_logs(self):
+        prompt = "private prompt content"
+        request = self.factory.post(
+            "/api/generate/generate/",
+            data=json.dumps({"prompt": prompt}),
+            content_type="application/json",
+        )
+
+        with (
+            patch("apps.generator.views.v1.generate_view.logger.info") as logger_info,
+            patch("apps.generator.views.v1.generate_view.JobManager.create_job"),
+            patch("apps.generator.views.v1.generate_view.threading.Thread"),
+        ):
+            response = generate_request(request)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(prompt, repr(logger_info.call_args_list))
+        logger_info.assert_any_call(
+            "API request received",
+            extra={"request_id": ANY, "prompt_length": len(prompt)},
+        )
 
 
 
