@@ -23,7 +23,8 @@ Last updated: 2026-12-02
 | 11 | Debugger/fixer | Controller and fixer contracts repaired; CI tests pass; sandbox review remains open | Active controller exposes the diagnosis `debug()` adapter; fixer context uses the correct named parameter. Builder-side duplicate validation/debugging was removed. Continue auditing repair result handling, test-runner integration and sandbox limits. |
 | 12 | Reviewer | Fail-closed/parser fixes implemented; CI tests pass | Nested reviewer JSON parsing corrected; empty/malformed LLM responses and incomplete file inputs fail closed; actual generated file list is used for initial/post-fix review. |
 | 13 | Final validation/acceptance | Strict validation + dependency gates CI-tested; broader E2E remains open | Success requires explicit `valid is True` and dependency manifest status success. Malformed validator results and manifest failures cannot return a success status. Generated-project tests, package installation and artifact delivery still need an E2E acceptance path. |
-| 14–15 | Artifact delivery and E2E/production readiness | Not yet audited | Continue after earlier stages are verified. |
+| 14 | Artifact delivery/status response | File inventory added; download route open | Generation result now returns the successfully written file list and project path; the status API carries this result. No scoped download/list endpoint exists yet. Do not expose one until job ownership/auth is implemented. |
+| 15 | E2E/production readiness | Partial CI only | 64 unit/smoke tests and Django system check pass on last completed run; full prompt-to-artifact E2E, real provider, isolated dependency install/test, and deployment readiness remain open. |
 
 ## Stage 1 — verified route chain
 
@@ -121,7 +122,7 @@ Confirmed against the active package exports:
 - `generate_project()` previously could still return success when dependency manifest generation failed (it only added a warning). Final acceptance now requires both `validation_result.valid is True` and `dependency_result.status == 'success'`. Tests cover malformed validation values, dependency failure and valid success.
 - Tests cover request validation, job lifecycle, reviewer/parser/fail-closed behavior, debugger/fixer contracts, provider configuration/retry, builder file/folder path validation and dependency manifest handling.
 
-Runtime validation for the targeted Django suite is confirmed in GitHub Actions: all 50 tests passed. Full project end-to-end generation with a live LLM provider, real package installation and isolated generated-code execution has not yet been run.
+Runtime validation for the targeted Django suite is confirmed in GitHub Actions: all 50 tests passed. Full project end-to-end generation with a live LLM provider, real package installation and isolated generated-code execution has not yet been run. The service response now includes the successful file inventory with the project path, but no scoped file download/list endpoint exists.
 
 ## Local verification commands
 
