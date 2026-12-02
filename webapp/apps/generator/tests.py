@@ -823,3 +823,54 @@ class DependencyManagerManifestTests(SimpleTestCase):
 
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["errors"], ["INVALID_PROJECT_PATH"])
+
+
+    def test_ast_import_scan_ignores_comments_strings_and_maps_distributions(self):
+        from core.functions.dependency.dependency_manager.dependency_manager import (
+            DependencyManager,
+        )
+
+        manager = DependencyManager()
+        manager.extract_from_code(
+            '''
+# import fake_comment_dependency
+example = "import fake_string_dependency"
+import os
+import numpy as np
+from PIL import Image
+from yaml import safe_load
+'''
+        )
+        manager.filter_dependencies()
+
+        self.assertEqual(
+            manager.dependencies,
+            {"numpy", "Pillow", "PyYAML"},
+        )
+
+    def test_scan_excludes_local_modules_and_virtual_environment(self):
+        from core.functions.dependency.dependency_manager.dependency_manager import (
+            DependencyManager,
+        )
+
+        with tempfile.TemporaryDirectory() as project_path:
+            package_path = Path(project_path, "my_local_package")
+            package_path.mkdir()
+            Path(package_path, "__init__.py").write_text("", encoding="utf-8")
+            Path(project_path, "main.py").write_text(
+                "from my_local_package.utils import run\\nimport requests\\n",
+                encoding="utf-8",
+            )
+
+            venv_path = Path(project_path, ".venv", "site-packages")
+            venv_path.mkdir(parents=True)
+            Path(venv_path, "external_package.py").write_text(
+                "import should_not_be_scanned\\n",
+                encoding="utf-8",
+            )
+
+            manager = DependencyManager()
+            manager.scan_project(project_path)
+            manager.filter_dependencies()
+
+        self.assertEqual(manager.dependencies, {"requests"})
