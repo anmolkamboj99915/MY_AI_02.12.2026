@@ -39,8 +39,11 @@ def generate(request):
             return error
 
         logger.info(
-            f"API request received → {prompt}",
-            extra={"request_id": request_id}
+            "API request received",
+            extra={
+                "request_id": request_id,
+                "prompt_length": len(prompt),
+            }
         )
 
         # ---------------- CREATE JOB ----------------
