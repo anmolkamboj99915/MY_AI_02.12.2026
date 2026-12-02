@@ -567,3 +567,33 @@ class DebuggerFixerContractTests(SimpleTestCase):
             project_context=project_context,
             request_id="request-1",
         )
+
+
+
+class LLMProviderConfigurationTests(SimpleTestCase):
+    def test_openrouter_only_initializes_without_openai_client(self):
+        from core.main_course.llm.v1.main import LLMClient
+
+        with (
+            patch(
+                "core.main_course.llm.v1.provider_manager.OPENAI_API_KEY",
+                None,
+            ),
+            patch(
+                "core.main_course.llm.v1.provider_manager.OPENROUTER_API_KEY",
+                "test-openrouter-key",
+            ),
+            patch(
+                "core.main_course.llm.v1.provider_manager.MISTRAL_API_KEY",
+                None,
+            ),
+            patch(
+                "core.main_course.llm.v1.provider_manager.test_provider",
+            ) as test_provider,
+        ):
+            client = LLMClient()
+
+        self.assertIsNone(client.openai_client)
+        self.assertEqual(client.providers, ["openrouter"])
+        self.assertEqual(client.current_provider, "openrouter")
+        test_provider.assert_called_once_with(client, "openrouter")
