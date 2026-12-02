@@ -1,4 +1,5 @@
 import os
+import ntpath
 
 from core.functions.logging.logger.logger import log_error
 
@@ -19,7 +20,69 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
             errors.append(f"MISSING_{key.upper()}")
             return None
 
-    folders = plan.get("folders", []) or []
+    raw_folders = plan.get("folders", [])
+    if raw_folders is None:
+        raw_folders = []
+
+    if not isinstance(raw_folders, list):
+        log_error("Plan folders must be a list", request_id=request_id)
+        errors.append("PLAN_HAS_INVALID_FOLDERS")
+        return None
+
+    folders = []
+    seen_folders = set()
+    invalid_folders = []
+    duplicate_folders = []
+
+    for index, folder_entry in enumerate(raw_folders):
+        folder_path = (
+            folder_entry.get("name")
+            if isinstance(folder_entry, dict)
+            else folder_entry
+        )
+
+        if not isinstance(folder_path, str) or not folder_path.strip():
+            invalid_folders.append(index)
+            continue
+
+        folder_path = folder_path.strip()
+        normalized_folder = os.path.normpath(folder_path.replace("\\", "/"))
+        drive, _ = ntpath.splitdrive(folder_path)
+
+        if (
+            os.path.isabs(normalized_folder)
+            or ntpath.isabs(folder_path)
+            or drive
+            or normalized_folder in {".", ".."}
+            or normalized_folder.startswith(".." + os.sep)
+            or normalized_folder.startswith("../")
+        ):
+            invalid_folders.append(index)
+            continue
+
+        key = normalized_folder.replace("\\", "/").lower()
+        if key in seen_folders:
+            duplicate_folders.append(folder_path)
+            continue
+
+        seen_folders.add(key)
+        folders.append(normalized_folder)
+
+    if invalid_folders:
+        log_error(
+            f"Plan contains invalid folder entries at indexes {invalid_folders}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_INVALID_FOLDERS")
+        return None
+
+    if duplicate_folders:
+        log_error(
+            f"Plan contains duplicate folder paths: {duplicate_folders}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_DUPLICATE_FOLDER_PATHS")
+        return None
 
     raw_files = plan.get("files")
     if not isinstance(raw_files, list) or not raw_files:
