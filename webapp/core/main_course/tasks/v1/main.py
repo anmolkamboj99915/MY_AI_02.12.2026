@@ -1,4 +1,5 @@
 from core.functions.logging.logger import logger
+from core.main_course.job_manager.job_manager import JobManager
 
 from .job_initializer import ensure_and_start_job
 from .job_executor import execute_generation
@@ -16,7 +17,15 @@ def run_generation_job(job_id, prompt, request_id=None):
     extra = {"request_id": request_id} if request_id else None
 
     # ---------------- INIT ----------------
-    ensure_and_start_job(job_id, request_id)
+    try:
+        ensure_and_start_job(job_id, request_id)
+    except Exception as e:
+        logger.error(
+            f"Job initialization failed → {job_id} → {e}",
+            extra=extra
+        )
+        JobManager.fail_job(job_id, str(e), request_id=request_id)
+        raise
 
     logger.info(
         f"Job execution started → {job_id}",
