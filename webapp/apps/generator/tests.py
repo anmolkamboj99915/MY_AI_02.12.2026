@@ -771,3 +771,55 @@ class CodeGeneratorProjectContextTests(SimpleTestCase):
             enriched_context["project_context"],
             project_context,
         )
+
+
+class DependencyManagerManifestTests(SimpleTestCase):
+    def test_merges_imports_without_overwriting_existing_version_pins(self):
+        from core.functions.dependency.dependency_manager.dependency_manager import (
+            DependencyManager,
+        )
+
+        with tempfile.TemporaryDirectory() as project_path:
+            requirements_path = Path(project_path, "requirements.txt")
+            original = "Django==6.0.3\\n# manually pinned\\nrequests==2.31.0\\n"
+            requirements_path.write_text(original, encoding="utf-8")
+
+            manager = DependencyManager()
+            manager.dependencies = {"django", "requests", "mistral"}
+
+            result = manager.generate_requirements(project_path)
+            updated = requirements_path.read_text(encoding="utf-8")
+
+        self.assertEqual(result["status"], "success")
+        self.assertIn("Django==6.0.3", updated)
+        self.assertIn("# manually pinned", updated)
+        self.assertIn("requests==2.31.0", updated)
+        self.assertEqual(updated.count("Django"), 1)
+        self.assertEqual(updated.count("requests"), 1)
+        self.assertIn("mistral\\n", updated)
+        self.assertEqual(result["added"], ["mistral"])
+
+    def test_no_dependencies_does_not_create_empty_manifest(self):
+        from core.functions.dependency.dependency_manager.dependency_manager import (
+            DependencyManager,
+        )
+
+        with tempfile.TemporaryDirectory() as project_path:
+            manager = DependencyManager()
+            result = manager.generate_requirements(project_path)
+
+            self.assertEqual(result["status"], "success")
+            self.assertIsNone(result["path"])
+            self.assertFalse(Path(project_path, "requirements.txt").exists())
+
+    def test_missing_project_path_returns_structured_failure(self):
+        from core.functions.dependency.dependency_manager.dependency_manager import (
+            DependencyManager,
+        )
+
+        result = DependencyManager().process(
+            str(Path(tempfile.gettempdir(), "MY_AI_MISSING_DEPENDENCY_TEST_PATH"))
+        )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["errors"], ["INVALID_PROJECT_PATH"])
