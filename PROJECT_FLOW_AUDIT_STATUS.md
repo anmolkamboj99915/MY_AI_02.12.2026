@@ -61,9 +61,9 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (50 test methods across these files: 49 generator tests and 1 dashboard route test).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (51 test methods across these files: 50 generator tests and 1 dashboard route test).
 
-**Validation status:** GitHub Actions ran with Python 3.12 and dependencies from `webapp/requirements.txt`. `python manage.py check` passed with no issues, and `python manage.py test apps.generator apps.health --verbosity 2` passed all 50 tests. The first CI runs exposed and helped fix `GeneratorConfig.name`, the missing `webapp/apps/__init__.py`, and test-fixture issues. Latest passing run: `46862567639`.
+**Validation status:** GitHub Actions ran with Python 3.12 and dependencies from `webapp/requirements.txt`. `python manage.py check` passed with no issues, and `python manage.py test apps.generator apps.health --verbosity 2` passed all 51 tests. The first CI runs exposed and helped fix `GeneratorConfig.name`, the missing `webapp/apps/__init__.py`, and test-fixture issues. Latest passing run: `46863670174` on current branch HEAD `bceb31ff70d4df1031464d22cc079f407587f6bf`; CI log confirms `Ran 51 tests ... OK`.
 
 ## Stage 3 — initial lifecycle observations
 
@@ -115,7 +115,8 @@ Confirmed against the active package exports:
 - validation_handler.py now owns initial and post-fix review, passes the actual generated file list, and blocks success on unresolved reviewer issues. The duplicate initial reviewer call in project_service/v1/main.py was removed.
 - The debugger's fixer call also had a positional-argument mismatch: context was bound to the active FixerAgent wrapper's file_loader parameter. It now passes project_context=context explicitly, with a caller-contract test.
 - The active DebuggerAgent controller exposed analyze() but lacked the debug() method called by project_service/debug_handler.py. It now exposes debug() by delegating to its existing self.v1.debug() method; a contract test verifies the signature and diagnoses result.
-- Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers, post-fix reviewer blockers, debugger/fixer argument binding, active debugger adapter, OpenRouter-only provider initialization and configured-provider retry/fallback.
+- `run_debugger()` previously returned `RESOLVED` whenever the post-fix validator had an empty `errors` list, without checking its `valid` flag. It now requires a boolean `valid` and list-valued `errors`, accepts only `valid=true` with no errors, and rejects contradictory/invalid results. The new regression test passed in the 51-test CI run.
+- Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers, post-fix reviewer blockers, debugger/fixer argument binding, active debugger adapter and validation-result contract, OpenRouter-only provider initialization and configured-provider retry/fallback.
 
 Runtime validation for the targeted Django suite is confirmed in GitHub Actions: all 50 tests passed. Full project end-to-end generation with a live LLM provider, real package installation and isolated generated-code execution has not yet been run.
 
