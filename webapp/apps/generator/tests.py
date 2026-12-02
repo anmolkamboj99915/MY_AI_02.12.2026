@@ -483,3 +483,47 @@ class ValidationReviewerGateTests(SimpleTestCase):
         self.assertEqual(result["errors"], ["REVIEWER_FAILED"])
         validator.validate.assert_not_called()
         fixer.fix.assert_not_called()
+
+
+    def test_post_fix_reviewer_issues_block_success(self):
+        issue = {
+            "file": "app.py",
+            "problem": "Missing test coverage",
+            "severity": "medium",
+        }
+        reviewer = Mock()
+        reviewer.review.side_effect = [
+            {"issues": []},
+            {"issues": [issue]},
+        ]
+        validator = Mock()
+        validator.validate.side_effect = [
+            {"valid": False, "errors": ["Syntax error in app.py"]},
+            {"valid": True, "errors": []},
+        ]
+        fixer = Mock()
+
+        with tempfile.TemporaryDirectory() as project_path:
+            Path(project_path, "app.py").write_text("value = 1\\n", encoding="utf-8")
+            result = run_validation_and_fix(
+                components={
+                    "reviewer": reviewer,
+                    "validator": validator,
+                    "fixer": fixer,
+                },
+                project_name=project_path,
+                review_result=None,
+                prompt="Build an app",
+                context="project context",
+                steps=[],
+                warnings=[],
+                errors=[],
+                request_id="request-1",
+                job_id="job-1",
+                files=["app.py"],
+            )
+
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["review_issues"], [issue])
+        self.assertEqual(reviewer.review.call_count, 2)
+        fixer.fix.assert_called_once()
