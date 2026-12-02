@@ -1145,3 +1145,61 @@ class BuilderFilePathNormalizationTests(SimpleTestCase):
 
         self.assertFalse(rejected)
         self.assertEqual(path, os.path.normpath("src/components/app.py"))
+
+
+class PlannerGoalDependencyNormalizationTests(SimpleTestCase):
+    def test_numeric_goal_dependency_is_preserved_as_goal_name(self):
+        from core.functions.agents.planner_agent.v3.goal_engine import GoalEngine
+        from core.functions.agents.planner_agent.v7.context_builder import ContextBuilder
+
+        user_input = "Create the backend then create the frontend"
+        goal_data = GoalEngine().process(user_input)
+        context = ContextBuilder().build(
+            user_input=user_input,
+            goal_data=goal_data,
+            context={},
+        )
+
+        self.assertEqual(len(context["goals"]), 2)
+        self.assertEqual(
+            context["goals"][1]["depends_on"],
+            [context["goals"][0]["goal"]],
+        )
+
+    def test_string_goal_dependencies_are_preserved_and_deduplicated(self):
+        from core.functions.agents.planner_agent.v7.context_builder import ContextBuilder
+
+        context = ContextBuilder().build(
+            user_input="Build an application",
+            goal_data={
+                "multi_goal": True,
+                "goals": [
+                    {"goal": "backend"},
+                    {
+                        "goal": "frontend",
+                        "depends_on": ["backend", "BACKEND", " "],
+                    },
+                ],
+            },
+            context={},
+        )
+
+        self.assertEqual(context["goals"][1]["depends_on"], ["backend"])
+
+    def test_invalid_numeric_goal_dependency_is_ignored(self):
+        from core.functions.agents.planner_agent.v7.context_builder import ContextBuilder
+
+        context = ContextBuilder().build(
+            user_input="Build an application",
+            goal_data={
+                "multi_goal": True,
+                "goals": [
+                    {"goal": "backend", "depends_on": [0, 99, True]},
+                    {"goal": "frontend", "depends_on": [99]},
+                ],
+            },
+            context={},
+        )
+
+        self.assertEqual(context["goals"][0]["depends_on"], [])
+        self.assertEqual(context["goals"][1]["depends_on"], [])
