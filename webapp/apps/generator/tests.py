@@ -781,7 +781,7 @@ class DependencyManagerManifestTests(SimpleTestCase):
 
         with tempfile.TemporaryDirectory() as project_path:
             requirements_path = Path(project_path, "requirements.txt")
-            original = "Django==6.0.3\\n# manually pinned\\nrequests==2.31.0\\n"
+            original = "Django==6.0.3\n# manually pinned\nrequests==2.31.0\n"
             requirements_path.write_text(original, encoding="utf-8")
 
             manager = DependencyManager()
@@ -858,14 +858,14 @@ from yaml import safe_load
             package_path.mkdir()
             Path(package_path, "__init__.py").write_text("", encoding="utf-8")
             Path(project_path, "main.py").write_text(
-                "from my_local_package.utils import run\\nimport requests\\n",
+                "from my_local_package.utils import run\nimport requests\n",
                 encoding="utf-8",
             )
 
             venv_path = Path(project_path, ".venv", "site-packages")
             venv_path.mkdir(parents=True)
             Path(venv_path, "external_package.py").write_text(
-                "import should_not_be_scanned\\n",
+                "import should_not_be_scanned\n",
                 encoding="utf-8",
             )
 
