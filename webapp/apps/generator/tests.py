@@ -1,6 +1,7 @@
 import json
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import ANY, Mock, patch
 
 from django.test import RequestFactory, SimpleTestCase
@@ -623,4 +624,49 @@ class ActiveDebuggerControllerContractTests(SimpleTestCase):
             [{"file": "app.py", "message": "syntax error"}],
             project_context="project context",
             request_id="request-1",
+        )
+
+
+class LLMProviderRetryTests(SimpleTestCase):
+    def test_retry_uses_configured_provider_order_only(self):
+        from core.main_course.llm.v1.retry_handler import call_with_retry
+
+        client = SimpleNamespace(providers=["openrouter", "mistral"])
+        with (
+            patch(
+                "core.main_course.llm.v1.retry_handler.call_provider",
+                side_effect=[
+                    RuntimeError("OpenRouter unavailable"),
+                    RuntimeError("OpenRouter unavailable"),
+                    "Mistral response",
+                ],
+            ) as call_provider,
+            patch("core.main_course.llm.v1.retry_handler.time.sleep"),
+        ):
+            result = call_with_retry(client, "openrouter", "test prompt")
+
+        self.assertEqual(result, "Mistral response")
+        self.assertEqual(
+            [call.args[1] for call in call_provider.call_args_list],
+            ["openrouter", "openrouter", "mistral"],
+        )
+
+    def test_single_provider_failure_does_not_try_unconfigured_providers(self):
+        from core.main_course.llm.v1.retry_handler import call_with_retry
+
+        client = SimpleNamespace(providers=["openrouter"])
+        with (
+            patch(
+                "core.main_course.llm.v1.retry_handler.call_provider",
+                side_effect=RuntimeError("OpenRouter unavailable"),
+            ) as call_provider,
+            patch("core.main_course.llm.v1.retry_handler.time.sleep"),
+        ):
+            with self.assertRaisesMessage(RuntimeError, "All LLM providers failed"):
+                call_with_retry(client, "openrouter", "test prompt")
+
+        self.assertEqual(call_provider.call_count, 2)
+        self.assertEqual(
+            [call.args[1] for call in call_provider.call_args_list],
+            ["openrouter", "openrouter"],
         )
