@@ -5,7 +5,6 @@ from core.functions.logging.logger.logger import log_info, log_error
 from .init_handler import initialize_components
 from .plan_handler import run_planner
 from .build_handler import run_builder
-from .review_handler import run_reviewer
 from .validation_handler import run_validation_and_fix
 from .debug_handler import run_debugger
 
@@ -59,23 +58,11 @@ def generate_project(prompt, request_id=None, job_id=None):
     files = build_result.get("files", [])
     project_context = build_result.get("context", "")
 
-    # ================= REVIEW =================
-    review_result = run_reviewer(
-        components,
-        project_name,
-        files,
-        project_context,
-        prompt,
-        steps,
-        warnings,
-        request_id
-    )
-
-    # ================= VALIDATE + FIX LOOP =================
+    # Reviewer execution and refresh are owned by validation_handler.\n    # ================= VALIDATE + FIX LOOP =================
     validation_result = run_validation_and_fix(
         components,
         project_name,
-        review_result,
+        None,
         prompt,
         project_context,
         steps,
@@ -107,7 +94,7 @@ def generate_project(prompt, request_id=None, job_id=None):
             validation_result = run_validation_and_fix(
                 components,
                 project_name,
-                review_result,
+                None,
                 prompt,
                 project_context,
                 steps,
