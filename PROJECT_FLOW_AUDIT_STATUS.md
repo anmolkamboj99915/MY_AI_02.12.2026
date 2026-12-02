@@ -1,0 +1,74 @@
+# MY_AI Project Flow Audit — Working Status
+
+Repository: `anmolkamboj99915/MY_AI_02.12.2026`  
+Base branch: `main` (not modified)  
+Working branch: `audit/dashboard-django-entry`  
+Dashboard route: `/project-audit/`  
+Last updated: 2026-12-02
+
+## Current checkpoint
+
+| Stage | Scope | Status | Evidence / remaining work |
+|---|---|---|---|
+| 1 | User entry / API route | Traced; security review open | Route chain is recorded below. No frontend UI is present in the canonical `webapp` tree. Authentication and rate limiting are not enforced at the generation endpoint; intended access policy must be decided. |
+| 2 | Request validation and normalization | Fix implemented; runtime tests pending | Prompt validator now rejects non-object JSON, non-string prompts, and whitespace-only prompts. Eleven regression tests were added. Django tests have not been run in this execution environment. |
+| 3 | Job creation and lifecycle | In progress | Confirmed duplicate idempotent job creation, in-memory job storage, and daemon-thread dispatch. Continue with transitions, dispatch failures, concurrency and status behavior. |
+| 4–15 | Downstream generation flow | Not started in this pass | Validate each stage against current source before making changes. |
+
+## Stage 1 — verified route chain
+
+```text
+webapp/webapp/urls.py
+  /api/generate/
+    -> webapp/apps/generator/urls.py
+      /generate/
+        -> webapp/apps/generator/views/views.py
+          -> webapp/apps/generator/views/v1/generate_view.py
+```
+
+The canonical Django project is `webapp/`, not the archived `webapp - Copy/` snapshot. The current repository's `webapp` is a Django API backend; no frontend entry point was found in this application tree.
+
+### Stage 1 finding
+
+- **P1 — generation endpoint has no authentication or throttling gate.** The URL routes directly to a plain Django view. `AuthenticationMiddleware` attaches the user to the request but does not require login. The endpoint does not declare a permission check or request-rate throttle. If exposed publicly, anonymous requests can create generation jobs and consume model resources. Do not add an auth scheme until the intended public/private access policy is confirmed.
+
+## Stage 2 — request validation
+
+Files reviewed:
+
+- `webapp/apps/generator/views/v1/generate_view.py`
+- `webapp/apps/generator/views/v1/utils.py`
+- `webapp/core/main_course/tasks/v1/main.py`
+
+Finding fixed on this branch:
+
+- `validate_prompt()` previously called `body.get()` without checking that the decoded JSON value was an object. Arrays, strings, numbers or null could trigger an exception and return HTTP 500.
+- It also accepted truthy non-string prompt values. `run_generation_job()` requires `prompt` to be a string, so invalid values could be accepted by the API and fail in the background worker.
+- Whitespace-only prompt strings were accepted even though they contain no usable prompt.
+
+The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
+
+Regression tests added in `webapp/apps/generator/tests.py` cover method, content type, empty/malformed/invalid-UTF-8 JSON, JSON object shape, prompt type, blank/missing prompt, and valid prompt preservation. A dashboard route smoke test was added in `webapp/apps/health/tests.py`.
+
+**Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
+
+## Stage 3 — initial lifecycle observations
+
+- `generate_view.py` creates a job before starting the thread.
+- `job_initializer.py` calls `JobManager.create_job()` again. `JobManager.create_job()` detects an existing ID and returns the existing job rather than resetting it, so this is redundant and logs a warning but is not currently a state-reset defect.
+- `job_manager/v1/store.py` stores jobs in the process-local `JOBS = {}` dictionary. State is not durable across restarts and is not shared between worker processes.
+- The view dispatches a daemon thread. Process shutdown can interrupt work; durable retry, cancellation and backpressure are not provided by this mechanism.
+- A thread-start exception occurs after the pending job is created. The view returns HTTP 500, but the exception handler does not mark that job failed. This path requires a targeted regression test and fix.
+
+## Local verification commands
+
+Run from the repository's `webapp` directory after checking out this branch:
+
+```powershell
+python manage.py check
+python manage.py test apps.generator apps.health
+```
+
+## Next audit target
+
+Complete Stage 3 by tracing every job-state transition and status response, then test thread-start failure and worker exceptions. Only after that proceed to Stage 4 dispatch/orchestration.
