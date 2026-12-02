@@ -1,5 +1,4 @@
 import json
-import re
 
 from core.functions.logging.logger import log_error
 
