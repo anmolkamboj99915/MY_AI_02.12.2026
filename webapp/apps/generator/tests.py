@@ -1116,6 +1116,7 @@ class ProjectGenerationAcceptanceTests(SimpleTestCase):
         )
 
         self.assertEqual(result["status"], "success")
+        self.assertEqual(result["files"], ["app.py"])
 
 
 class BuilderFilePathNormalizationTests(SimpleTestCase):
