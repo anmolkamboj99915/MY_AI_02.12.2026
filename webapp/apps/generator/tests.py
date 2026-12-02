@@ -3,6 +3,8 @@ from unittest.mock import patch
 
 from django.test import RequestFactory, SimpleTestCase
 
+from core.main_course.tasks.v1.job_executor import execute_generation
+
 from .views.v1.generate_view import generate as generate_request
 from .views.v1.status_view import job_status as read_job_status
 from .views.v1.utils import (
@@ -197,3 +199,62 @@ class JobStatusViewTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["job"], job)
+
+
+
+class ExecuteGenerationResultTests(SimpleTestCase):
+    def run_with_result(self, generation_result):
+        with (
+            patch(
+                "core.functions.services.project_service.generate_project",
+                return_value=generation_result,
+            ),
+            patch("core.main_course.tasks.v1.job_executor.JobManager.update_job"),
+            patch("core.main_course.tasks.v1.job_executor.JobManager.complete_job") as complete_job,
+            patch("core.main_course.tasks.v1.job_executor.JobManager.fail_job") as fail_job,
+        ):
+            result = execute_generation("job-1", "Build a Django app", "request-1")
+
+        return result, complete_job, fail_job
+
+    def test_only_explicit_success_marks_job_completed(self):
+        generation_result = {"status": "success", "project_name": "demo"}
+
+        result, complete_job, fail_job = self.run_with_result(generation_result)
+
+        self.assertEqual(result, generation_result)
+        complete_job.assert_called_once_with(
+            "job-1",
+            generation_result,
+            request_id="request-1",
+        )
+        fail_job.assert_not_called()
+
+    def test_failed_generation_result_marks_job_failed(self):
+        generation_result = {"status": "failed", "errors": ["planner failed"]}
+
+        result, complete_job, fail_job = self.run_with_result(generation_result)
+
+        self.assertEqual(result, generation_result)
+        fail_job.assert_called_once_with(
+            "job-1",
+            ["planner failed"],
+            request_id="request-1",
+        )
+        complete_job.assert_not_called()
+
+    def test_unexpected_generation_status_cannot_mark_job_completed(self):
+        result, complete_job, fail_job = self.run_with_result({"status": "pending"})
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("Invalid generation result", result["errors"][0])
+        fail_job.assert_called_once()
+        complete_job.assert_not_called()
+
+    def test_non_dictionary_generation_result_cannot_mark_job_completed(self):
+        result, complete_job, fail_job = self.run_with_result(None)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("Invalid generation result", result["errors"][0])
+        fail_job.assert_called_once()
+        complete_job.assert_not_called()
