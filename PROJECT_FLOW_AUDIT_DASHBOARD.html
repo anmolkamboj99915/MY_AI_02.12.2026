@@ -109,7 +109,7 @@ const findings = [
 {sev:"P1",title:"Daemon threads are used for background work",file:"webapp/apps/generator/views/v1/generate_view.py",detail:"Assess process shutdown, concurrency, retry, cancellation and duplicate execution behavior."},
 {sev:"P1",title:"No OS/container isolation confirmed for generated code execution",file:"debugger_agent/test runner and fixer sandbox",detail:"Subprocess timeout alone is not a security boundary. Confirm whether generated code can access host resources."},
 {sev:"P1",title:"Cross-file propagation errors may be swallowed",file:"fixer_agent propagation logic",detail:"A failed dependent-file update must be surfaced and included in repair result."},
-{sev:"P1",title:"End-to-end tests and CI appear incomplete",file:"apps/generator/tests.py; .github/workflows/",detail:"Confirm current tests and CI. Add regression tests before marking flow stable."}
+{sev:"P1",title:"End-to-end tests and CI appear incomplete",file:"apps/generator/tests.py; .github/workflows/",detail:"Confirm current tests and CI. Add regression tests before marking flow stable."},
 {sev:"P2",title:"Raw prompt content was logged (fixed; downstream log audit pending)",file:"webapp/apps/generator/views/v1/generate_view.py; downstream agent/service logging",detail:"The API entry point previously included the full user prompt in an info log. This branch now records only the request ID and prompt length, with a regression test. Search and review downstream agent/service logs before closing the privacy audit."},
 ];
 const stateKey="myai-flow-audit-v1";
