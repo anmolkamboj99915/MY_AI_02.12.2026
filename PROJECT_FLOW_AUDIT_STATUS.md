@@ -16,7 +16,10 @@ Last updated: 2026-12-02
 | 4 | Background dispatch / orchestration | Architecture reviewed; redesign pending | One daemon thread is created per request. No bounded worker pool, durable queue, backpressure or cancellation. Do not select a replacement until deployment/persistence requirements are agreed. |
 | 5 | Component initialization | Partial review complete | Constructors and required component map inspected. `FixerAgent` import fallback to `None` causes initialization to raise rather than silently continuing; validate method availability/constructor contracts next. |
 | 6 | LLM provider routing/configuration | Provider config and retry fixes implemented; runtime tests pending | `.env` is optional, environment values take precedence, and OpenAI is not required when OpenRouter/Mistral is configured. Retry order now uses only configured providers. OpenRouter-only initialization and mocked fallback tests are present; no live provider call performed. |
-| 7–10 | Planner, builder, dependencies and validator | Not yet audited end-to-end | Confirm plan schema, builder input/output, dependency installation and validation coverage. |
+| 7 | Planner | Partial review complete | `PlannerAgent.create_plan()` validates project_name and non-empty files list; orchestration merges per-goal results and falls back to base planner. Full schema/graph quality and multi-goal conflict handling still need audit. |
+| 8 | Code generation / builder writes | File-list fixes implemented; runtime tests pending | `run_builder()` rejects malformed and duplicate file entries; builder records unsupported/skipped paths as failed rather than silently omitting them. Check path safety, partial writes and output inventory next. |
+| 9 | Dependency resolution | Open finding | DependencyManager scans Python imports and writes `requirements.txt`; it does not install packages or return a structured success/failure result. Import-name accuracy, standard-library/local-module filtering and preservation of existing pinned requirements need review. |
+| 10 | Static/structural validation | Partial review complete | ProjectValidator checks Python syntax, Django structure and `manage.py check` for detected Django projects. It is not a full runtime or project test-suite acceptance gate. |
 | 11 | Debugger/fixer | Two caller contracts repaired; runtime tests pending | Debugger fixer context now uses the named project_context parameter; active controller now exposes debug() by delegating to its legacy diagnosis engine. Continue auditing repair result handling and sandbox limits. |
 | 12 | Reviewer | Fail-closed/parser fixes implemented; runtime tests pending | Nested reviewer JSON parsing corrected; empty/malformed LLM responses and incomplete file inputs fail closed; actual generated file list is used for initial/post-fix review. |
 | 13 | Final validation/acceptance | Reviewer blocker gate tightened; runtime tests pending | Unresolved reviewer issues now return `valid=false`, including after repair. Independent test/dependency/artifact acceptance still needs audit. |
@@ -56,7 +59,7 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (40 test methods across these files: 39 generator tests and 1 dashboard route test).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (43 test methods across these files: 42 generator tests and 1 dashboard route test).
 
 **Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
 
@@ -75,6 +78,14 @@ Regression tests added in `webapp/apps/generator/tests.py` cover request validat
 - Regression coverage now includes dispatch success/failure, initialization failure, job-status HTTP behavior, prompt-log redaction, and explicit generation-result acceptance.
 
 
+
+
+## Stage 7–10 — planner, builder and dependency findings
+
+- Planner package exports the active wrapper `PlannerAgent`; `run_planner()` requires a dict result with a non-empty `project_name` and non-empty `files` list. The wrapper tries orchestration first and falls back to the base planner if the merged result is unusable. Remaining review items: goal graph validity, path conflicts across goals, duplicate dependencies, and complete plan schema validation.
+- `run_builder()` previously filtered malformed plan file entries silently and kept building the remaining paths. It now rejects any malformed entry and duplicate normalized path before calling `ProjectBuilder.build()`.
+- `ProjectBuilder.build()` previously continued when `prepare_file_path()` rejected a path, so a partial output could omit a requested file without showing a failure. It now adds the rejected path to `failed_files` and `failure_reasons`.
+- `ProjectBuilder.build()` calls `DependencyManager.process(project_name)`. The current dependency manager scans only Python source imports and writes a requirements file. It does not install packages or perform a post-install import check; `process()` returns no structured status. Its regex-based extraction may mistake local modules/comments for pip distributions and may overwrite an existing pinned requirements file. These remain open; no package installation or automatic dependency execution was introduced.
 
 ## Stage 5–6 — component initialization and LLM provider configuration
 
