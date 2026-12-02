@@ -674,7 +674,7 @@ class LLMProviderRetryTests(SimpleTestCase):
 
 
 class PlannerFileListContractTests(SimpleTestCase):
-    def run_builder_with_files(self, files):
+    def run_builder_with_files(self, files, folders=None):
         builder = Mock()
         errors = []
         with patch("core.functions.services.project_service.v1.build_handler.os.makedirs"):
@@ -686,7 +686,7 @@ class PlannerFileListContractTests(SimpleTestCase):
                 },
                 plan={
                     "project_name": "demo",
-                    "folders": [],
+                    "folders": folders or [],
                     "files": files,
                 },
                 prompt="Build a Django app",
@@ -712,6 +712,36 @@ class PlannerFileListContractTests(SimpleTestCase):
 
         self.assertIsNone(result)
         self.assertIn("PLAN_HAS_DUPLICATE_FILE_PATHS", errors)
+        builder.build.assert_not_called()
+
+    def test_parent_traversal_folder_blocks_build_before_directory_creation(self):
+        result, errors, builder = self.run_builder_with_files(
+            ["manage.py"],
+            folders=["../outside"],
+        )
+
+        self.assertIsNone(result)
+        self.assertIn("PLAN_HAS_INVALID_FOLDERS", errors)
+        builder.build.assert_not_called()
+
+    def test_duplicate_folder_paths_block_build(self):
+        result, errors, builder = self.run_builder_with_files(
+            ["manage.py"],
+            folders=["src", {"name": "src"}],
+        )
+
+        self.assertIsNone(result)
+        self.assertIn("PLAN_HAS_DUPLICATE_FOLDER_PATHS", errors)
+        builder.build.assert_not_called()
+
+    def test_absolute_windows_folder_path_is_rejected(self):
+        result, errors, builder = self.run_builder_with_files(
+            ["manage.py"],
+            folders=[r"C:\\outside"],
+        )
+
+        self.assertIsNone(result)
+        self.assertIn("PLAN_HAS_INVALID_FOLDERS", errors)
         builder.build.assert_not_called()
 
 
@@ -953,3 +983,19 @@ class DebuggerValidationContractTests(SimpleTestCase):
 
         self.assertEqual(result, "FAILED")
         self.assertIn("DEBUG_VALIDATION_FAILED_WITHOUT_ERRORS", errors)
+
+
+
+class ProjectFolderCreationTests(SimpleTestCase):
+    def test_folder_creation_os_error_propagates_to_builder(self):
+        from core.functions.builder.project_builder.v1.folder_handler import create_folders
+
+        with tempfile.TemporaryDirectory() as project_path:
+            with (
+                patch(
+                    "core.functions.builder.project_builder.v1.folder_handler.os.makedirs",
+                    side_effect=PermissionError("permission denied"),
+                ),
+                self.assertRaises(PermissionError),
+            ):
+                create_folders(project_path, ["src"], request_id="request-1")
