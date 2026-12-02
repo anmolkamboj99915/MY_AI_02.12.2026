@@ -30,13 +30,26 @@ def execute_generation(job_id, prompt, request_id=None):
             job_id=job_id
         )
 
-        if isinstance(result, dict) and result.get("status") == "failed":
+        if not isinstance(result, dict) or result.get("status") != "success":
+            if isinstance(result, dict) and result.get("status") == "failed":
+                failure_result = result
+                failure_message = result.get("errors") or "Project generation failed"
+            else:
+                failure_message = (
+                    "Invalid generation result: expected a dictionary "
+                    "with status='success'"
+                )
+                failure_result = {
+                    "status": "failed",
+                    "errors": [failure_message],
+                }
+
             JobManager.fail_job(
                 job_id,
-                result.get("errors") or "Project generation failed",
+                failure_message,
                 request_id=request_id
             )
-            return result
+            return failure_result
 
         # ---------------- MARK COMPLETE ----------------
         JobManager.complete_job(
