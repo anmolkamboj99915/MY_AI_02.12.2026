@@ -796,7 +796,7 @@ class DependencyManagerManifestTests(SimpleTestCase):
         self.assertIn("requests==2.31.0", updated)
         self.assertEqual(updated.count("Django"), 1)
         self.assertEqual(updated.count("requests"), 1)
-        self.assertIn("mistral\\n", updated)
+        self.assertIn("mistral\n", updated)
         self.assertEqual(result["added"], ["mistral"])
 
     def test_no_dependencies_does_not_create_empty_manifest(self):
