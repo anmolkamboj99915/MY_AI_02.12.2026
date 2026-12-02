@@ -40,6 +40,8 @@ The canonical Django project is `webapp/`, not the archived `webapp - Copy/` sna
 
 ### Stage 1 finding
 
+- CI follow-up: `GeneratorConfig.name` initially used `webapp.apps.generator` while the project imports apps from the `webapp/` base directory as `apps.generator`. Fixed to `apps.generator`. The apps root also lacked `webapp/apps/__init__.py`, which caused unittest discovery to treat `apps` as a namespace package with no `__file__`; an empty package initializer was added. Latest GitHub Actions run is pending.
+
 - **P1 — generation endpoint has no authentication or throttling gate.** The URL routes directly to a plain Django view. `AuthenticationMiddleware` attaches the user to the request but does not require login. The endpoint does not declare a permission check or request-rate throttle. If exposed publicly, anonymous requests can create generation jobs and consume model resources. Do not add an auth scheme until the intended public/private access policy is confirmed.
 - **P2 — raw prompt content was written to application logs.** Fixed on this branch: `generate_view.py` now logs only the request ID and prompt length. A regression test checks that the raw prompt is not present in the logging calls. Other downstream log sites will be checked during the agent/service stages.
 
@@ -61,7 +63,7 @@ The validator now requires a JSON object and a non-empty string prompt. A valid 
 
 Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (50 test methods across these files: 49 generator tests and 1 dashboard route test).
 
-**Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
+**Validation status:** GitHub Actions is now running the checks in Python 3.12 with dependencies installed from `webapp/requirements.txt`. The first CI run exposed an incorrect `GeneratorConfig.name`; this was fixed from `webapp.apps.generator` to `apps.generator`, after which `python manage.py check` passed. The next run reached test discovery but exposed that `webapp/apps/` had no `__init__.py`; an empty package initializer has now been added. The latest CI run is pending, so the test suite is not yet marked passed.
 
 ## Stage 3 — initial lifecycle observations
 
