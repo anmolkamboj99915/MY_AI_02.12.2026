@@ -1,10 +1,16 @@
 import json
-from unittest.mock import ANY, patch
+import os
+import tempfile
+from pathlib import Path
+from unittest.mock import ANY, Mock, patch
 
 from django.test import RequestFactory, SimpleTestCase
 
 from core.main_course.tasks.v1.job_executor import execute_generation
 from core.main_course.tasks.v1.main import run_generation_job
+from core.functions.agents.reviewer_agent.v1.parser import parse_response
+from core.functions.services.project_service.v1.review_handler import run_reviewer
+from core.functions.services.project_service.v1.validation_handler import run_validation_and_fix
 
 from .views.v1.generate_view import generate as generate_request
 from .views.v1.status_view import job_status as read_job_status
@@ -330,3 +336,151 @@ class GenerationWorkerInitializationTests(SimpleTestCase):
             "job initialization failed",
             request_id="request-1",
         )
+
+
+
+class ReviewerParserTests(SimpleTestCase):
+    def test_parses_nested_issue_objects(self):
+        response = (
+            '{"issues":[{"problem":"Missing import","severity":"high"}]}'
+        )
+
+        issues = parse_response(response, "app.py")
+
+        self.assertEqual(
+            issues,
+            [{
+                "file": "app.py",
+                "problem": "Missing import",
+                "severity": "high",
+            }],
+        )
+
+    def test_accepts_valid_empty_issue_list(self):
+        self.assertEqual(parse_response('{"issues":[]}', "app.py"), [])
+
+    def test_rejects_malformed_nested_json(self):
+        with self.assertRaises(ValueError):
+            parse_response(
+                '{"issues":[{"problem":"Missing import","severity":"high"}',
+                "app.py",
+            )
+
+
+class ReviewHandlerFailClosedTests(SimpleTestCase):
+    def run_review(self, reviewer, files=("app.py",)):
+        with tempfile.TemporaryDirectory() as project_path:
+            for file_path in files:
+                if file_path.startswith("../"):
+                    continue
+                full_path = Path(project_path, file_path)
+                full_path.parent.mkdir(parents=True, exist_ok=True)
+                full_path.write_text("value = 1\n", encoding="utf-8")
+
+            warnings = []
+            result = run_reviewer(
+                {"reviewer": reviewer},
+                project_path,
+                list(files),
+                "project context",
+                "prompt",
+                [],
+                warnings,
+                "request-1",
+            )
+            return result, warnings
+
+    def test_reviewer_exception_is_not_reported_as_clean_review(self):
+        reviewer = Mock()
+        reviewer.review.side_effect = RuntimeError("LLM unavailable")
+
+        result, warnings = self.run_review(reviewer)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["errors"], ["REVIEWER_EXECUTION_FAILED"])
+        self.assertTrue(warnings)
+
+    def test_invalid_reviewer_response_fails_closed(self):
+        reviewer = Mock()
+        reviewer.review.return_value = {"unexpected": []}
+
+        result, _ = self.run_review(reviewer)
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["errors"], ["INVALID_REVIEWER_RESPONSE"])
+
+    def test_missing_generated_file_fails_review(self):
+        reviewer = Mock()
+
+        result, _ = self.run_review(reviewer, files=("missing.py",))
+
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["errors"], ["REVIEW_INPUT_INCOMPLETE"])
+        reviewer.review.assert_not_called()
+
+    def test_valid_empty_review_is_explicit_success(self):
+        reviewer = Mock()
+        reviewer.review.return_value = {"issues": []}
+
+        result, _ = self.run_review(reviewer)
+
+        self.assertEqual(result, {
+            "status": "success",
+            "issues": [],
+            "errors": [],
+        })
+
+
+class ValidationReviewerGateTests(SimpleTestCase):
+    def run_validation(self, reviewer):
+        with tempfile.TemporaryDirectory() as project_path:
+            Path(project_path, "app.py").write_text("value = 1\n", encoding="utf-8")
+            validator = Mock()
+            validator.validate.return_value = {"valid": True, "errors": []}
+            fixer = Mock()
+            result = run_validation_and_fix(
+                components={
+                    "reviewer": reviewer,
+                    "validator": validator,
+                    "fixer": fixer,
+                },
+                project_name=project_path,
+                review_result=None,
+                prompt="Build an app",
+                context="project context",
+                steps=[],
+                warnings=[],
+                errors=[],
+                request_id="request-1",
+                job_id="job-1",
+                files=["app.py"],
+            )
+            return result, validator, fixer
+
+    def test_reviewer_issues_block_success_even_when_validator_is_valid(self):
+        reviewer = Mock()
+        reviewer.review.return_value = {
+            "issues": [{
+                "file": "app.py",
+                "problem": "Missing test coverage",
+                "severity": "medium",
+            }]
+        }
+
+        result, validator, fixer = self.run_validation(reviewer)
+
+        self.assertFalse(result["valid"])
+        self.assertIn("review_issues", result)
+        validator.validate.assert_called_once()
+        fixer.fix.assert_not_called()
+
+    def test_reviewer_exception_blocks_validation_success(self):
+        reviewer = Mock()
+        reviewer.review.side_effect = RuntimeError("LLM unavailable")
+
+        result, validator, fixer = self.run_validation(reviewer)
+
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["errors"], ["REVIEWER_FAILED"])
+        validator.validate.assert_not_called()
+        fixer.fix.assert_not_called()
