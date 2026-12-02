@@ -1,5 +1,9 @@
+import json
+from unittest.mock import patch
+
 from django.test import RequestFactory, SimpleTestCase
 
+from .views.v1.generate_view import generate as generate_request
 from .views.v1.utils import (
     parse_json_body,
     validate_json_request,
@@ -112,3 +116,43 @@ class GenerateRequestValidationTests(SimpleTestCase):
 
         self.assertIsNone(error)
         self.assertEqual(prompt, expected)
+
+
+
+class GenerateViewDispatchTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def make_valid_request(self):
+        return self.factory.post(
+            "/api/generate/generate/",
+            data=json.dumps({"prompt": "Build a small Django app"}),
+            content_type="application/json",
+        )
+
+    def test_starts_worker_after_creating_job(self):
+        with (
+            patch("apps.generator.views.v1.generate_view.JobManager.create_job") as create_job,
+            patch("apps.generator.views.v1.generate_view.threading.Thread") as thread_class,
+        ):
+            response = generate_request(self.make_valid_request())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["status"], "accepted")
+        create_job.assert_called_once()
+        thread_class.return_value.start.assert_called_once()
+
+    def test_marks_job_failed_when_worker_dispatch_raises(self):
+        with (
+            patch("apps.generator.views.v1.generate_view.JobManager.create_job") as create_job,
+            patch("apps.generator.views.v1.generate_view.JobManager.fail_job") as fail_job,
+            patch("apps.generator.views.v1.generate_view.threading.Thread") as thread_class,
+        ):
+            thread_class.return_value.start.side_effect = RuntimeError("thread capacity exhausted")
+            response = generate_request(self.make_valid_request())
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json()["status"], "error")
+        create_job.assert_called_once()
+        fail_job.assert_called_once()
+        self.assertIn("Background worker dispatch failed", fail_job.call_args.args[1])
