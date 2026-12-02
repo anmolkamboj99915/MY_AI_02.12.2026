@@ -100,8 +100,20 @@ def call_provider(client, provider, prompt, request_id=None, job_id=None):
 # ================= RETRY + FALLBACK =================
 def call_with_retry(client, provider, prompt, request_id=None, job_id=None):
 
-    all_providers = ["openai", "openrouter", "mistral"]
-    providers_priority = [provider] + [p for p in all_providers if p != provider]
+    configured_providers = getattr(client, "providers", None)
+    if not isinstance(configured_providers, (list, tuple)) or not configured_providers:
+        raise ValueError("No configured LLM providers available for retry")
+
+    available_providers = [
+        name for name in configured_providers
+        if isinstance(name, str) and name.strip()
+    ]
+    if provider not in available_providers:
+        raise ValueError(f"Current provider is not configured: {provider}")
+
+    providers_priority = [provider] + [
+        name for name in available_providers if name != provider
+    ]
 
     max_retries = 2
     last_error = None
