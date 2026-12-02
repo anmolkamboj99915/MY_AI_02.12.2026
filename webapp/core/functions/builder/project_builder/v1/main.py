@@ -157,23 +157,32 @@ class ProjectBuilder:
         )
 
         # ---------------- DEPENDENCY GENERATION ----------------
+        dependency_result = {
+            "status": "failed",
+            "errors": ["DEPENDENCY_MANAGER_UNAVAILABLE"],
+            "path": None,
+            "dependencies": [],
+            "added": [],
+        }
+
         try:
-            try:
-                from core.functions.dependency.dependency_manager.dependency_manager import DependencyManager
-            except Exception as e:
+            from core.functions.dependency.dependency_manager.dependency_manager import DependencyManager
+
+            dep_manager = DependencyManager()
+            dependency_result = dep_manager.process(project_name)
+
+            if (
+                not isinstance(dependency_result, dict)
+                or dependency_result.get("status") != "success"
+            ):
                 log_error(
-                    f"DependencyManager import failed → {e}",
+                    "Dependency manifest generation did not complete successfully",
                     request_id=request_id,
                     job_id=job_id
                 )
-                DependencyManager = None
-
-            if DependencyManager:
-                dep_manager = DependencyManager()
-                dep_manager.process(project_name)
-
+            else:
                 log_info(
-                    f"Dependencies generated → {project_name}",
+                    f"Dependency manifest processing completed → {project_name}",
                     request_id=request_id,
                     job_id=job_id
                 )
@@ -182,8 +191,16 @@ class ProjectBuilder:
             log_error(
                 f"Dependency generation failed → {e}",
                 request_id=request_id,
-                job_id=job_id
+                job_id=job_id,
+                exc=e
             )
+            dependency_result = {
+                "status": "failed",
+                "errors": ["DEPENDENCY_GENERATION_EXCEPTION"],
+                "path": None,
+                "dependencies": [],
+                "added": [],
+            }
         
         # 🔥 ADD THIS BLOCK (Builder → Memory feedback)
         try:
@@ -201,4 +218,6 @@ class ProjectBuilder:
         except Exception as e:
             log_error(f"Builder → memory store failed → {e}")
 
-        return build_summary(success_files, failed_files, failure_reasons, request_id)
+        result = build_summary(success_files, failed_files, failure_reasons, request_id)
+        result["dependencies"] = dependency_result
+        return result
