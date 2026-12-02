@@ -12,6 +12,7 @@ from core.functions.agents.reviewer_agent.v1.parser import parse_response
 from core.functions.services.project_service.v1.review_handler import run_reviewer
 from core.functions.services.project_service.v1.validation_handler import run_validation_and_fix
 from core.functions.services.project_service.v1.debug_handler import run_debugger
+from core.functions.services.project_service.v1.build_handler import run_builder
 
 from .views.v1.generate_view import generate as generate_request
 from .views.v1.status_view import job_status as read_job_status
@@ -670,3 +671,45 @@ class LLMProviderRetryTests(SimpleTestCase):
             [call.args[1] for call in call_provider.call_args_list],
             ["openrouter", "openrouter"],
         )
+
+
+class PlannerFileListContractTests(SimpleTestCase):
+    def run_builder_with_files(self, files):
+        builder = Mock()
+        errors = []
+        with patch("core.functions.services.project_service.v1.build_handler.os.makedirs"):
+            result = run_builder(
+                components={
+                    "builder": builder,
+                    "generator": Mock(),
+                    "validator": Mock(),
+                },
+                plan={
+                    "project_name": "demo",
+                    "folders": [],
+                    "files": files,
+                },
+                prompt="Build a Django app",
+                steps=[],
+                errors=errors,
+                request_id="request-1",
+            )
+        return result, errors, builder
+
+    def test_malformed_file_entry_blocks_partial_build(self):
+        result, errors, builder = self.run_builder_with_files(
+            ["manage.py", {"purpose": "missing path"}]
+        )
+
+        self.assertIsNone(result)
+        self.assertIn("PLAN_HAS_INVALID_FILE_ENTRIES", errors)
+        builder.build.assert_not_called()
+
+    def test_duplicate_file_paths_block_build(self):
+        result, errors, builder = self.run_builder_with_files(
+            ["manage.py", {"path": "manage.py"}]
+        )
+
+        self.assertIsNone(result)
+        self.assertIn("PLAN_HAS_DUPLICATE_FILE_PATHS", errors)
+        builder.build.assert_not_called()
