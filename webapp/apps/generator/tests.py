@@ -922,3 +922,34 @@ class BuildStageOwnershipTests(SimpleTestCase):
         builder.build.assert_called_once()
         self.assertNotIn("validator", components)
         self.assertNotIn("debugger", components)
+
+
+class DebuggerValidationContractTests(SimpleTestCase):
+    def test_invalid_validation_with_empty_errors_is_not_resolved(self):
+        debugger = Mock()
+        debugger.debug.return_value = {"diagnoses": [{"file": "app.py"}]}
+        fixer = Mock()
+        validator = Mock()
+        validator.validate.return_value = {"valid": False, "errors": []}
+        errors = []
+
+        result = run_debugger(
+            components={
+                "debugger": debugger,
+                "fixer": fixer,
+                "validator": validator,
+            },
+            project_name="projects/demo",
+            validation_result={
+                "valid": False,
+                "errors": ["Syntax error in app.py"],
+            },
+            context="project context",
+            steps=[],
+            errors=errors,
+            request_id="request-1",
+            job_id="job-1",
+        )
+
+        self.assertEqual(result, "FAILED")
+        self.assertIn("DEBUG_VALIDATION_FAILED_WITHOUT_ERRORS", errors)
