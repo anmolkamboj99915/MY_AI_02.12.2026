@@ -999,3 +999,119 @@ class ProjectFolderCreationTests(SimpleTestCase):
                 self.assertRaises(PermissionError),
             ):
                 create_folders(project_path, ["src"], request_id="request-1")
+
+
+class ValidationResultContractTests(SimpleTestCase):
+    def run_validation_with_result(self, validator_result):
+        reviewer = Mock()
+        reviewer.review.return_value = {"issues": []}
+        validator = Mock()
+        validator.validate.return_value = validator_result
+        fixer = Mock()
+
+        with tempfile.TemporaryDirectory() as project_path:
+            Path(project_path, "app.py").write_text("value = 1\\n", encoding="utf-8")
+            result = run_validation_and_fix(
+                components={
+                    "reviewer": reviewer,
+                    "validator": validator,
+                    "fixer": fixer,
+                },
+                project_name=project_path,
+                review_result=None,
+                prompt="Build an app",
+                context="project context",
+                steps=[],
+                warnings=[],
+                errors=[],
+                request_id="request-1",
+                job_id="job-1",
+                files=["app.py"],
+            )
+        return result
+
+    def test_non_boolean_valid_value_is_rejected(self):
+        result = self.run_validation_with_result({
+            "valid": "false",
+            "errors": [],
+        })
+
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["errors"], ["INVALID_VALIDATOR_RESPONSE"])
+
+    def test_non_list_errors_value_is_rejected(self):
+        result = self.run_validation_with_result({
+            "valid": True,
+            "errors": "no errors",
+        })
+
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["errors"], ["INVALID_VALIDATOR_RESPONSE"])
+
+    def test_valid_true_with_non_empty_errors_is_rejected(self):
+        result = self.run_validation_with_result({
+            "valid": True,
+            "errors": ["Syntax error in app.py"],
+        })
+
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["errors"], ["INCONSISTENT_VALIDATOR_RESPONSE"])
+
+
+class ProjectGenerationAcceptanceTests(SimpleTestCase):
+    def run_generation(self, validation_result, dependency_result):
+        from core.functions.services.project_service.v1.main import generate_project
+
+        with (
+            patch(
+                "core.functions.services.project_service.v1.main.initialize_components",
+                return_value={},
+            ),
+            patch(
+                "core.functions.services.project_service.v1.main.run_planner",
+                return_value={"project_name": "demo", "files": ["app.py"]},
+            ),
+            patch(
+                "core.functions.services.project_service.v1.main.run_builder",
+                return_value={
+                    "project_name": "projects/demo",
+                    "files": ["app.py"],
+                    "context": "project context",
+                    "dependencies": dependency_result,
+                },
+            ),
+            patch(
+                "core.functions.services.project_service.v1.main.run_validation_and_fix",
+                return_value=validation_result,
+            ),
+            patch(
+                "core.functions.services.project_service.v1.main.run_debugger",
+                return_value="FAILED",
+            ),
+        ):
+            return generate_project("Build a small app", request_id="request-1")
+
+    def test_project_requires_explicit_boolean_validation_success(self):
+        result = self.run_generation(
+            {"valid": "true", "errors": []},
+            {"status": "success", "path": None, "dependencies": [], "added": []},
+        )
+
+        self.assertEqual(result["status"], "failed")
+
+    def test_project_fails_when_dependency_manifest_generation_failed(self):
+        result = self.run_generation(
+            {"valid": True, "errors": []},
+            {"status": "failed", "errors": ["REQUIREMENTS_GENERATION_FAILED"]},
+        )
+
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("DEPENDENCY_MANIFEST_FAILED", result["errors"])
+
+    def test_project_succeeds_only_with_valid_result_and_dependency_manifest(self):
+        result = self.run_generation(
+            {"valid": True, "errors": []},
+            {"status": "success", "path": None, "dependencies": [], "added": []},
+        )
+
+        self.assertEqual(result["status"], "success")
