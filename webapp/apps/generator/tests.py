@@ -597,3 +597,30 @@ class LLMProviderConfigurationTests(SimpleTestCase):
         self.assertEqual(client.providers, ["openrouter"])
         self.assertEqual(client.current_provider, "openrouter")
         test_provider.assert_called_once_with(client, "openrouter")
+
+
+class ActiveDebuggerControllerContractTests(SimpleTestCase):
+    def test_controller_exposes_legacy_debugger_interface(self):
+        from core.functions.agents.debugger_agent.debugger_controller import (
+            DebuggerAgent as DebuggerController,
+        )
+
+        controller = DebuggerController.__new__(DebuggerController)
+        controller.v1 = Mock()
+        expected = {"diagnoses": [{"file": "app.py", "code": "value = 1"}]}
+        controller.v1.debug.return_value = expected
+
+        result = controller.debug(
+            "projects/demo",
+            [{"file": "app.py", "message": "syntax error"}],
+            project_context="project context",
+            request_id="request-1",
+        )
+
+        self.assertEqual(result, expected)
+        controller.v1.debug.assert_called_once_with(
+            "projects/demo",
+            [{"file": "app.py", "message": "syntax error"}],
+            project_context="project context",
+            request_id="request-1",
+        )
