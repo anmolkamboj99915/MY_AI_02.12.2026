@@ -15,7 +15,7 @@ Last updated: 2026-12-02
 | 3 | Job creation and lifecycle | In progress; failure/result gates added | Dispatch/initialization failures now mark jobs failed; only explicit generation success completes. Status/result tests are present. In-memory persistence, ownership, retention and transition policy remain open. |
 | 4 | Background dispatch / orchestration | Architecture reviewed; redesign pending | One daemon thread is created per request. No bounded worker pool, durable queue, backpressure or cancellation. Do not select a replacement until deployment/persistence requirements are agreed. |
 | 5 | Component initialization | Partial review complete | Constructors and required component map inspected. `FixerAgent` import fallback to `None` causes initialization to raise rather than silently continuing; validate method availability/constructor contracts next. |
-| 6 | LLM provider routing/configuration | Provider config fix implemented; runtime test pending | `.env` is optional, environment values take precedence, and OpenAI is no longer required when OpenRouter/Mistral is configured. OpenRouter-only initialization test is present; no live provider call performed. |
+| 6 | LLM provider routing/configuration | Provider config and retry fixes implemented; runtime tests pending | `.env` is optional, environment values take precedence, and OpenAI is not required when OpenRouter/Mistral is configured. Retry order now uses only configured providers. OpenRouter-only initialization and mocked fallback tests are present; no live provider call performed. |
 | 7–10 | Planner, builder, dependencies and validator | Not yet audited end-to-end | Confirm plan schema, builder input/output, dependency installation and validation coverage. |
 | 11 | Debugger/fixer | Two caller contracts repaired; runtime tests pending | Debugger fixer context now uses the named project_context parameter; active controller now exposes debug() by delegating to its legacy diagnosis engine. Continue auditing repair result handling and sandbox limits. |
 | 12 | Reviewer | Fail-closed/parser fixes implemented; runtime tests pending | Nested reviewer JSON parsing corrected; empty/malformed LLM responses and incomplete file inputs fail closed; actual generated file list is used for initial/post-fix review. |
@@ -56,7 +56,7 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (38 test methods across these files: 37 generator tests and 1 dashboard route test).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (40 test methods across these files: 39 generator tests and 1 dashboard route test).
 
 **Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
 
@@ -84,6 +84,7 @@ Confirmed and fixed on this branch:
 - `config.py` no longer requires a `.env` file to exist before importing. Deployments may supply provider keys through environment variables.
 - `load_dotenv(..., override=False)` preserves environment variables supplied by the process instead of allowing `.env` to overwrite them.
 - Removed the unconditional `OPENAI_API_KEY` requirement from both `config.py` and `utils.py`. Existing `setup_providers()` remains responsible for requiring at least one configured supported provider.
+- `retry_handler.call_with_retry()` previously tried a hard-coded list of all providers, even when some were not configured. It now retries only the current `LLMClient.providers` list, preserving its configured priority order. Tests cover OpenRouter-to-Mistral fallback and confirm an OpenRouter-only client does not attempt OpenAI/Mistral.
 - `LLMClient` supports `openai_client=None` when only OpenRouter or Mistral is configured; an OpenRouter-only initialization regression test was added. The test mocks provider health-check; it does not perform a live network call.
 
 Not yet audited: all component constructors/method contracts, provider-specific model settings, response normalization/retry semantics, provider errors and downstream log redaction.
@@ -99,7 +100,7 @@ Confirmed against the active package exports:
 - validation_handler.py now owns initial and post-fix review, passes the actual generated file list, and blocks success on unresolved reviewer issues. The duplicate initial reviewer call in project_service/v1/main.py was removed.
 - The debugger's fixer call also had a positional-argument mismatch: context was bound to the active FixerAgent wrapper's file_loader parameter. It now passes project_context=context explicitly, with a caller-contract test.
 - The active DebuggerAgent controller exposed analyze() but lacked the debug() method called by project_service/debug_handler.py. It now exposes debug() by delegating to its existing self.v1.debug() method; a contract test verifies the signature and diagnoses result.
-- Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers, post-fix reviewer blockers, debugger/fixer argument binding, active debugger adapter and OpenRouter-only provider initialization.
+- Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers, post-fix reviewer blockers, debugger/fixer argument binding, active debugger adapter, OpenRouter-only provider initialization and configured-provider retry/fallback.
 
 Runtime validation is pending. The Django test suite must be executed locally before marking these fixes verified.
 
