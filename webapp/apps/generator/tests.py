@@ -10,6 +10,7 @@ from core.main_course.tasks.v1.main import run_generation_job
 from core.functions.agents.reviewer_agent.v1.parser import parse_response
 from core.functions.services.project_service.v1.review_handler import run_reviewer
 from core.functions.services.project_service.v1.validation_handler import run_validation_and_fix
+from core.functions.services.project_service.v1.debug_handler import run_debugger
 
 from .views.v1.generate_view import generate as generate_request
 from .views.v1.status_view import job_status as read_job_status
@@ -527,3 +528,42 @@ class ValidationReviewerGateTests(SimpleTestCase):
         self.assertEqual(result["review_issues"], [issue])
         self.assertEqual(reviewer.review.call_count, 2)
         fixer.fix.assert_called_once()
+
+
+
+class DebuggerFixerContractTests(SimpleTestCase):
+    def test_debugger_passes_context_to_project_context_parameter(self):
+        project_path = "projects/demo"
+        project_context = "Django project context"
+        diagnosis = {"diagnoses": [{"file": "app.py"}]}
+        debugger = Mock()
+        debugger.debug.return_value = diagnosis
+        fixer = Mock()
+        validator = Mock()
+        validator.validate.return_value = {"valid": True, "errors": []}
+
+        result = run_debugger(
+            components={
+                "debugger": debugger,
+                "fixer": fixer,
+                "validator": validator,
+            },
+            project_name=project_path,
+            validation_result={
+                "valid": False,
+                "errors": ["Syntax error in app.py"],
+            },
+            context=project_context,
+            steps=[],
+            errors=[],
+            request_id="request-1",
+            job_id="job-1",
+        )
+
+        self.assertEqual(result, "RESOLVED")
+        fixer.fix.assert_called_once_with(
+            project_path,
+            diagnosis,
+            project_context=project_context,
+            request_id="request-1",
+        )
