@@ -4,6 +4,7 @@ from unittest.mock import ANY, patch
 from django.test import RequestFactory, SimpleTestCase
 
 from core.main_course.tasks.v1.job_executor import execute_generation
+from core.main_course.tasks.v1.main import run_generation_job
 
 from .views.v1.generate_view import generate as generate_request
 from .views.v1.status_view import job_status as read_job_status
@@ -280,3 +281,24 @@ class ExecuteGenerationResultTests(SimpleTestCase):
         self.assertIn("Invalid generation result", result["errors"][0])
         fail_job.assert_called_once()
         complete_job.assert_not_called()
+
+
+
+class GenerationWorkerInitializationTests(SimpleTestCase):
+    def test_initialization_failure_marks_job_failed(self):
+        with (
+            patch(
+                "core.main_course.tasks.v1.main.ensure_and_start_job",
+                side_effect=RuntimeError("job initialization failed"),
+            ),
+            patch("core.main_course.tasks.v1.main.JobManager.fail_job") as fail_job,
+            patch("core.main_course.tasks.v1.main.logger.error"),
+        ):
+            with self.assertRaisesMessage(RuntimeError, "job initialization failed"):
+                run_generation_job("job-1", "Build a Django app", "request-1")
+
+        fail_job.assert_called_once_with(
+            "job-1",
+            "job initialization failed",
+            request_id="request-1",
+        )
