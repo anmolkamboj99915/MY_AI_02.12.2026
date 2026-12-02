@@ -149,7 +149,11 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
 
     return {
         "project_name": project_name,
-        "files": files,
+        "files": success_files,
         "context": str(plan),
-        "debug_status": debug_status
+        "debug_status": debug_status,
+        "dependencies": build_summary.get("dependencies", {
+            "status": "unknown",
+            "errors": ["DEPENDENCY_RESULT_MISSING"],
+        }),
     }
