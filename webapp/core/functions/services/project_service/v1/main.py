@@ -139,6 +139,7 @@ def generate_project(prompt, request_id=None, job_id=None):
         return {
             "status": "success",
             "project_name": project_name,
+            "files": files,
             "steps": steps,
             "warnings": warnings,
             "errors": errors,
@@ -155,6 +156,7 @@ def generate_project(prompt, request_id=None, job_id=None):
     return {
         "status": "failed",
         "project_name": project_name,
+        "files": files,
         "steps": steps,
         "warnings": warnings,
         "errors": errors,
