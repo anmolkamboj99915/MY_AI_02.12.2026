@@ -1,4 +1,5 @@
 from core.functions.logging.logger.logger import log_info, log_error
+from .review_handler import run_reviewer
 from core.functions.agents.fixer_agent.utils.file_handler import (
     make_file_loader,
     make_file_writer,
@@ -35,7 +36,8 @@ def run_validation_and_fix(
     warnings,
     errors,
     request_id=None,
-    job_id=None
+    job_id=None,
+    files=None
 ):
 
     if "validator" not in components or "fixer" not in components:
@@ -74,14 +76,42 @@ def run_validation_and_fix(
         errors_raw = validation.get("errors")
         validation_errors = errors_raw if isinstance(errors_raw, list) else []
 
-        # 🔥 ensure reviewer result is fresh before success decision
-        if "reviewer" in components:
-            try:
-                review_result = components["reviewer"].review(project_name)
-            except Exception:
-                review_result = {}
+        # Refresh review from the actual generated file list.
+        review_result = run_reviewer(
+            components,
+            project_name,
+            files,
+            context,
+            prompt,
+            steps,
+            warnings,
+            request_id
+        )
 
-        issues = review_result.get("issues") if isinstance(review_result, dict) else []
+        if not isinstance(review_result, dict) or review_result.get("status") != "success":
+            review_errors = (
+                review_result.get("errors", [])
+                if isinstance(review_result, dict)
+                else ["INVALID_REVIEWER_RESPONSE"]
+            )
+            errors.extend(str(error) for error in review_errors)
+            log_error(
+                "Reviewer did not complete successfully",
+                request_id=request_id,
+                job_id=job_id
+            )
+            return {
+                "valid": False,
+                "errors": ["REVIEWER_FAILED"],
+                "review_errors": review_errors,
+            }
+
+        issues = review_result.get("issues")
+        if not isinstance(issues, list):
+            return {
+                "valid": False,
+                "errors": ["INVALID_REVIEWER_ISSUES"],
+            }
 
         if is_valid and not validation_errors and not issues:
             log_info(
@@ -91,6 +121,20 @@ def run_validation_and_fix(
             )
             return validation
         
+        if not validation_errors and issues:
+            issue_message = f"Reviewer reported {len(issues)} unresolved issue(s)"
+            log_error(
+                issue_message,
+                request_id=request_id,
+                job_id=job_id
+            )
+            errors.append(issue_message)
+            return {
+                "valid": False,
+                "errors": [issue_message],
+                "review_issues": issues,
+            }
+
         if not validation_errors:
             log_error(
                 "Validation failed but no errors provided",
@@ -170,17 +214,38 @@ def run_validation_and_fix(
                 exc=e
             )
             errors.append(str(e))
-        # 🔥 refresh review result after fix
-        if "reviewer" in components:
-            try:
-                review_result = components["reviewer"].review(project_name)
-            except Exception:
-                pass
+        # Refresh the reviewer against the same generated file set after repairs.
+        review_result = run_reviewer(
+            components,
+            project_name,
+            files,
+            context,
+            prompt,
+            steps,
+            warnings,
+            request_id
+        )
     # ---------------- FINAL FAILURE ----------------
     log_error(
         "Validation failed after max attempts",
         request_id=request_id,
         job_id=job_id
     )
+
+    if (
+        not isinstance(review_result, dict)
+        or review_result.get("status") != "success"
+        or review_result.get("issues")
+    ):
+        remaining_issues = (
+            review_result.get("issues", [])
+            if isinstance(review_result, dict)
+            else []
+        )
+        return {
+            "valid": False,
+            "errors": ["REVIEWER_ISSUES_REMAINING"],
+            "review_issues": remaining_issues,
+        }
 
     return validation
