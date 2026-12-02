@@ -1,4 +1,5 @@
 import json
+import os
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -1115,3 +1116,31 @@ class ProjectGenerationAcceptanceTests(SimpleTestCase):
         )
 
         self.assertEqual(result["status"], "success")
+
+
+class BuilderFilePathNormalizationTests(SimpleTestCase):
+    def test_rejects_parent_traversal_file_path(self):
+        from core.functions.builder.project_builder.v1.file_handler import prepare_file_path
+
+        path, rejected = prepare_file_path("../outside.py")
+
+        self.assertTrue(rejected)
+        self.assertIsNone(path)
+
+    def test_rejects_windows_drive_and_unc_paths_on_any_platform(self):
+        from core.functions.builder.project_builder.v1.file_handler import prepare_file_path
+
+        for candidate in (r"C:\\outside.py", r"\\\\server\\share\\outside.py"):
+            with self.subTest(candidate=candidate):
+                path, rejected = prepare_file_path(candidate)
+
+                self.assertTrue(rejected)
+                self.assertIsNone(path)
+
+    def test_normalizes_safe_windows_relative_separators(self):
+        from core.functions.builder.project_builder.v1.file_handler import prepare_file_path
+
+        path, rejected = prepare_file_path(r"src\\components\\app.py")
+
+        self.assertFalse(rejected)
+        self.assertEqual(path, os.path.normpath("src/components/app.py"))
