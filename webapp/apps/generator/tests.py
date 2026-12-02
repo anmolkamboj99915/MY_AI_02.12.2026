@@ -713,3 +713,40 @@ class PlannerFileListContractTests(SimpleTestCase):
         self.assertIsNone(result)
         self.assertIn("PLAN_HAS_DUPLICATE_FILE_PATHS", errors)
         builder.build.assert_not_called()
+
+
+class ProjectBuilderFileAccountingTests(SimpleTestCase):
+    def test_rejected_file_path_is_included_in_failed_summary(self):
+        from core.functions.builder.project_builder.v1.main import ProjectBuilder
+
+        with (
+            patch("core.functions.builder.project_builder.v1.main.create_project_root"),
+            patch("core.functions.builder.project_builder.v1.main.create_folders"),
+            patch(
+                "core.functions.builder.project_builder.v1.main.generate_code_for_file",
+                return_value="print('ok')",
+            ),
+            patch(
+                "core.functions.builder.project_builder.v1.main.write_file",
+                return_value=True,
+            ),
+            patch(
+                "core.functions.dependency.dependency_manager.dependency_manager.DependencyManager"
+            ),
+            patch("core.functions.memory.project_memory.project_memory.ProjectMemory"),
+        ):
+            result = ProjectBuilder().build(
+                "projects/test-project",
+                [],
+                ["manage.py", "README"],
+                Mock(),
+                "Build a Django app",
+            )
+
+        self.assertEqual(result["success"], ["manage.py"])
+        self.assertEqual(result["failed"], ["README"])
+        self.assertEqual(result["total"], 2)
+        self.assertEqual(
+            result["failure_reasons"]["README"],
+            "File path rejected by builder",
+        )
