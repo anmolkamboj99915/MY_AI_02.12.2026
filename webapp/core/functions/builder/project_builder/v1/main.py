@@ -59,19 +59,24 @@ class ProjectBuilder:
         failed_files = []
         failure_reasons = {}
 
-        for file_obj in files:
+        for file_index, file_obj in enumerate(files):
 
             if isinstance(file_obj, dict):
                 file_path = file_obj.get("path")
-                if not isinstance(file_path, str) or not file_path.strip():
-                    continue
             else:
                 file_path = file_obj
-                if not isinstance(file_path, str) or not file_path.strip():
-                    continue
 
+            if not isinstance(file_path, str) or not file_path.strip():
+                failure_key = f"<entry:{file_index}>"
+                failed_files.append(failure_key)
+                failure_reasons[failure_key] = "Invalid file path entry"
+                continue
+
+            original_file_path = file_path
             file_path, skip = prepare_file_path(file_path, request_id, job_id)
             if skip:
+                failed_files.append(original_file_path)
+                failure_reasons[original_file_path] = "File path rejected by builder"
                 continue
 
             full_path = os.path.normpath(os.path.join(project_name, file_path))
@@ -152,23 +157,32 @@ class ProjectBuilder:
         )
 
         # ---------------- DEPENDENCY GENERATION ----------------
+        dependency_result = {
+            "status": "failed",
+            "errors": ["DEPENDENCY_MANAGER_UNAVAILABLE"],
+            "path": None,
+            "dependencies": [],
+            "added": [],
+        }
+
         try:
-            try:
-                from core.functions.dependency.dependency_manager.dependency_manager import DependencyManager
-            except Exception as e:
+            from core.functions.dependency.dependency_manager.dependency_manager import DependencyManager
+
+            dep_manager = DependencyManager()
+            dependency_result = dep_manager.process(project_name)
+
+            if (
+                not isinstance(dependency_result, dict)
+                or dependency_result.get("status") != "success"
+            ):
                 log_error(
-                    f"DependencyManager import failed → {e}",
+                    "Dependency manifest generation did not complete successfully",
                     request_id=request_id,
                     job_id=job_id
                 )
-                DependencyManager = None
-
-            if DependencyManager:
-                dep_manager = DependencyManager()
-                dep_manager.process(project_name)
-
+            else:
                 log_info(
-                    f"Dependencies generated → {project_name}",
+                    f"Dependency manifest processing completed → {project_name}",
                     request_id=request_id,
                     job_id=job_id
                 )
@@ -177,8 +191,16 @@ class ProjectBuilder:
             log_error(
                 f"Dependency generation failed → {e}",
                 request_id=request_id,
-                job_id=job_id
+                job_id=job_id,
+                exc=e
             )
+            dependency_result = {
+                "status": "failed",
+                "errors": ["DEPENDENCY_GENERATION_EXCEPTION"],
+                "path": None,
+                "dependencies": [],
+                "added": [],
+            }
         
         # 🔥 ADD THIS BLOCK (Builder → Memory feedback)
         try:
@@ -196,4 +218,6 @@ class ProjectBuilder:
         except Exception as e:
             log_error(f"Builder → memory store failed → {e}")
 
-        return build_summary(success_files, failed_files, failure_reasons, request_id)
+        result = build_summary(success_files, failed_files, failure_reasons, request_id)
+        result["dependencies"] = dependency_result
+        return result

@@ -21,4 +21,4 @@ python manage.py check
 python manage.py runserver
 ```
 
-The root route responds at `GET /`. `apps\generator\urls.py` defines generation and job-status routes under the `/api/generate/` prefix configured in `webapp\urls.py`. Generation currently starts a daemon thread, so queued work is not durable across process restarts. The checked-in settings use SQLite and are for local development, not production deployment.
+The root route responds at `GET /`. The project flow audit dashboard is available at `/project-audit/` after starting the server. Its checklist and notes are stored in this browser's local storage and can be exported as JSON; they are not persisted in the Django database. `apps\generator\urls.py` defines generation and job-status routes under the `/api/generate/` prefix configured in `webapp\urls.py`. Generation currently starts a daemon thread, so queued work is not durable across process restarts. The checked-in settings use SQLite and are for local development, not production deployment.

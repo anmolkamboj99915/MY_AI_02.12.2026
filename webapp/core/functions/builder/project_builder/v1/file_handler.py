@@ -1,4 +1,5 @@
 import os
+import ntpath
 import tempfile
 
 from core.functions.logging.logger import log_info, log_error, log_warning
@@ -9,33 +10,44 @@ def prepare_file_path(file_path, request_id=None, job_id=None):
     if isinstance(file_path, dict):
         file_path = file_path.get("path") or file_path.get("name")
 
-    if not file_path:
+    if not isinstance(file_path, str) or not file_path.strip():
         log_warning(
-            "Skipped empty file entry",
+            "Skipped empty or invalid file entry",
             request_id=request_id,
             job_id=job_id
         )
         return None, True
 
-    if not isinstance(file_path, str):
+    file_path = file_path.strip()
+    normalized_input = file_path.replace("\\", "/")
+    drive, _ = ntpath.splitdrive(file_path)
+    path_parts = normalized_input.split("/")
+
+    if (
+        os.path.isabs(normalized_input)
+        or ntpath.isabs(file_path)
+        or drive
+        or any(part == ".." for part in path_parts)
+    ):
         log_warning(
-            f"Invalid file_path type: {type(file_path)}",
+            f"Skipped unsafe or absolute file path: {file_path}",
             request_id=request_id,
             job_id=job_id
         )
         return None, True
 
+    file_path = os.path.normpath(normalized_input)
     basename = os.path.basename(file_path)
 
-    if "." not in basename and basename.lower() not in ["dockerfile", "makefile"]:
+    if basename in {"", ".", ".."} or (
+        "." not in basename and basename.lower() not in ["dockerfile", "makefile"]
+    ):
         log_warning(
             f"Skipped invalid file path: {file_path}",
             request_id=request_id,
             job_id=job_id
         )
         return None, True
-
-    file_path = os.path.normpath(file_path)
 
     return file_path, False
 

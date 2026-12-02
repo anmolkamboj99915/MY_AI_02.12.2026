@@ -76,8 +76,12 @@ class ContextBuilder:
                 "goal": self._safe_text(user_input)
             }]
 
+        # Build the normalized goal list first so numeric dependency indexes
+        # emitted by GoalEngine can be resolved to stable goal names.
+        normalized_goals = []
         for g in raw_goals:
             if not isinstance(g, dict):
+                normalized_goals.append(None)
                 continue
 
             title = g.get("goal") or g.get("title") or self._safe_text(user_input)
@@ -86,22 +90,34 @@ class ContextBuilder:
             tasks = g.get("tasks") or []
             tasks = self._safe_tasks(tasks, title)
 
-            depends_on = g.get("depends_on") or []
-
-            if isinstance(depends_on, str):
-                depends_on = [depends_on]
-            elif isinstance(depends_on, list):
-                pass
-            else:
-                depends_on = []
-
-            depends_on = [d.strip().lower() for d in depends_on if isinstance(d, str) and d.strip()]
-
-            goals.append({
+            normalized_goals.append({
                 "goal": title,
                 "tasks": tasks,
-                "depends_on": depends_on
+                "raw_depends_on": g.get("depends_on") or [],
             })
+
+        for goal_index, normalized_goal in enumerate(normalized_goals):
+            if normalized_goal is None:
+                continue
+
+            raw_dependencies = normalized_goal.pop("raw_depends_on")
+            if isinstance(raw_dependencies, (str, int)) and not isinstance(raw_dependencies, bool):
+                raw_dependencies = [raw_dependencies]
+            elif not isinstance(raw_dependencies, list):
+                raw_dependencies = []
+
+            depends_on = []
+            for dependency in raw_dependencies:
+                if isinstance(dependency, int) and not isinstance(dependency, bool):
+                    if 0 <= dependency < len(normalized_goals) and dependency != goal_index:
+                        referenced_goal = normalized_goals[dependency]
+                        if referenced_goal is not None:
+                            depends_on.append(referenced_goal["goal"])
+                elif isinstance(dependency, str) and dependency.strip():
+                    depends_on.append(dependency.strip().lower())
+
+            normalized_goal["depends_on"] = list(dict.fromkeys(depends_on))
+            goals.append(normalized_goal)
 
         return goals
 

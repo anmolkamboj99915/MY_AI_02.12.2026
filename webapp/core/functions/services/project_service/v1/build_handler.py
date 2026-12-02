@@ -1,7 +1,7 @@
 import os
+import ntpath
 
 from core.functions.logging.logger.logger import log_error
-from .debug_handler import run_debugger
 
 
 def run_builder(components, plan, prompt, steps, errors, request_id=None):
@@ -13,13 +13,129 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
         errors.append("INVALID_PLAN")
         return None
 
-    required = ["builder", "generator", "validator"]
+    required = ["builder", "generator"]
     for key in required:
         if key not in components:
             log_error(f"Missing component → {key}", request_id=request_id)
             errors.append(f"MISSING_{key.upper()}")
             return None
 
+    raw_folders = plan.get("folders", [])
+    if raw_folders is None:
+        raw_folders = []
+
+    if not isinstance(raw_folders, list):
+        log_error("Plan folders must be a list", request_id=request_id)
+        errors.append("PLAN_HAS_INVALID_FOLDERS")
+        return None
+
+    folders = []
+    seen_folders = set()
+    invalid_folders = []
+    duplicate_folders = []
+
+    for index, folder_entry in enumerate(raw_folders):
+        folder_path = (
+            folder_entry.get("name")
+            if isinstance(folder_entry, dict)
+            else folder_entry
+        )
+
+        if not isinstance(folder_path, str) or not folder_path.strip():
+            invalid_folders.append(index)
+            continue
+
+        folder_path = folder_path.strip()
+        normalized_folder = os.path.normpath(folder_path.replace("\\", "/"))
+        drive, _ = ntpath.splitdrive(folder_path)
+
+        if (
+            os.path.isabs(normalized_folder)
+            or ntpath.isabs(folder_path)
+            or drive
+            or normalized_folder in {".", ".."}
+            or normalized_folder.startswith(".." + os.sep)
+            or normalized_folder.startswith("../")
+        ):
+            invalid_folders.append(index)
+            continue
+
+        key = normalized_folder.replace("\\", "/").lower()
+        if key in seen_folders:
+            duplicate_folders.append(folder_path)
+            continue
+
+        seen_folders.add(key)
+        folders.append(normalized_folder)
+
+    if invalid_folders:
+        log_error(
+            f"Plan contains invalid folder entries at indexes {invalid_folders}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_INVALID_FOLDERS")
+        return None
+
+    if duplicate_folders:
+        log_error(
+            f"Plan contains duplicate folder paths: {duplicate_folders}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_DUPLICATE_FOLDER_PATHS")
+        return None
+
+    raw_files = plan.get("files")
+    if not isinstance(raw_files, list) or not raw_files:
+        log_error("Plan contains no files to build", request_id=request_id)
+        errors.append("PLAN_HAS_NO_FILES")
+        return None
+
+    files = []
+    seen_paths = set()
+    invalid_entries = []
+    duplicate_paths = []
+
+    for index, file_entry in enumerate(raw_files):
+        file_path = (
+            file_entry.get("path")
+            if isinstance(file_entry, dict)
+            else file_entry
+        )
+
+        if not isinstance(file_path, str) or not file_path.strip():
+            invalid_entries.append(index)
+            continue
+
+        normalized_path = os.path.normpath(file_path.strip().replace("\\", "/")).lower()
+        if normalized_path in seen_paths:
+            duplicate_paths.append(file_path)
+            continue
+
+        seen_paths.add(normalized_path)
+        files.append(file_path.strip())
+
+    if invalid_entries:
+        log_error(
+            f"Plan contains invalid file entries at indexes {invalid_entries}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_INVALID_FILE_ENTRIES")
+        return None
+
+    if duplicate_paths:
+        log_error(
+            f"Plan contains duplicate file paths: {duplicate_paths}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_DUPLICATE_FILE_PATHS")
+        return None
+
+    if not files:
+        log_error("Plan contains no valid files to build", request_id=request_id)
+        errors.append("PLAN_HAS_NO_FILES")
+        return None
+
+    # Allocate a project directory only after the plan file list is valid.
     BASE_PROJECT_DIR = "projects"
     os.makedirs(BASE_PROJECT_DIR, exist_ok=True)
 
@@ -38,23 +154,6 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
         project_number += 1
 
     project_name = os.path.join(BASE_PROJECT_DIR, f"project_{project_number}_{safe_name}")
-
-    folders = plan.get("folders", []) or []
-
-    files = [
-        f.get("path") if isinstance(f, dict) and f.get("path")
-        else f for f in plan.get("files", []) if f
-    ]
-
-    files = [
-        f for f in files
-        if isinstance(f, str) and f.strip()
-    ]
-
-    if not files:
-        log_error("Plan contains no files to build", request_id=request_id)
-        errors.append("PLAN_HAS_NO_FILES")
-        return None
 
     # ================= BUILD =================
     try:
@@ -89,31 +188,14 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
         errors.append("BUILD_FAILED_FILES")
         return None
 
-    # ================= VALIDATE =================
-    try:
-        validation_result = components["validator"].validate(project_name)
-    except Exception as e:
-        log_error("Validation failed", exc=e, request_id=request_id)
-        errors.append(str(e))
-        return None
-
-    if isinstance(validation_result, dict) and validation_result.get("valid") and not validation_result.get("errors"):
-        debug_status = "SKIPPED"
-    else:
-        # ================= DEBUG LOOP =================
-        debug_status = run_debugger(
-            components=components,
-            project_name=project_name,
-            validation_result=validation_result,
-            context=str(plan),
-            steps=steps,
-            errors=errors,
-            request_id=request_id
-        )
+    # Validation, review and repair are owned by project_service.main.
 
     return {
         "project_name": project_name,
-        "files": files,
+        "files": success_files,
         "context": str(plan),
-        "debug_status": debug_status
+        "dependencies": build_summary.get("dependencies", {
+            "status": "unknown",
+            "errors": ["DEPENDENCY_RESULT_MISSING"],
+        }),
     }

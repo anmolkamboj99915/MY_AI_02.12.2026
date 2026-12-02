@@ -5,7 +5,6 @@ from core.functions.logging.logger.logger import log_info, log_error
 from .init_handler import initialize_components
 from .plan_handler import run_planner
 from .build_handler import run_builder
-from .review_handler import run_reviewer
 from .validation_handler import run_validation_and_fix
 from .debug_handler import run_debugger
 
@@ -58,38 +57,45 @@ def generate_project(prompt, request_id=None, job_id=None):
 
     files = build_result.get("files", [])
     project_context = build_result.get("context", "")
+    dependency_result = build_result.get("dependencies", {
+        "status": "unknown",
+        "errors": ["DEPENDENCY_RESULT_MISSING"],
+    })
 
-    # ================= REVIEW =================
-    review_result = run_reviewer(
-        components,
-        project_name,
-        files,
-        project_context,
-        prompt,
-        steps,
-        warnings,
-        request_id
+    dependency_success = (
+        isinstance(dependency_result, dict)
+        and dependency_result.get("status") == "success"
     )
 
+    if not dependency_success:
+        warnings.append("Dependency manifest generation failed or returned no status.")
+        errors.append("DEPENDENCY_MANIFEST_FAILED")
+    elif dependency_result.get("path") and dependency_result.get("dependencies"):
+        warnings.append(
+            "Dependency manifest prepared; packages were not installed or runtime-verified."
+        )
+
+    # Reviewer execution and refresh are owned by validation_handler.
     # ================= VALIDATE + FIX LOOP =================
     validation_result = run_validation_and_fix(
         components,
         project_name,
-        review_result,
+        None,
         prompt,
         project_context,
         steps,
         warnings,
         errors,
         request_id,
-        job_id
+        job_id,
+        files=files
     )
 
     if not isinstance(validation_result, dict):
         validation_result = {"valid": False, "errors": ["Invalid validation result"]}
 
     # ================= DEBUG (FINAL ATTEMPT) =================
-    if not validation_result.get("valid"):
+    if validation_result.get("valid") is not True:
 
         debug_success = run_debugger(
             components,
@@ -106,20 +112,25 @@ def generate_project(prompt, request_id=None, job_id=None):
             validation_result = run_validation_and_fix(
                 components,
                 project_name,
-                review_result,
+                None,
                 prompt,
                 project_context,
                 steps,
                 warnings,
                 errors,
                 request_id,
-                job_id
+                job_id,
+                files=files
             )
 
     # ================= FINAL RESULT =================
     duration = round(time.time() - start_time, 2)
 
-    if isinstance(validation_result, dict) and validation_result.get("valid"):
+    if (
+        isinstance(validation_result, dict)
+        and validation_result.get("valid") is True
+        and dependency_success
+    ):
         log_info(
             f"Project generation SUCCESS → {project_name} ({duration}s)",
             request_id=request_id,
@@ -128,10 +139,12 @@ def generate_project(prompt, request_id=None, job_id=None):
         return {
             "status": "success",
             "project_name": project_name,
+            "files": files,
             "steps": steps,
             "warnings": warnings,
             "errors": errors,
-            "duration": duration
+            "duration": duration,
+            "dependencies": dependency_result,
         }
 
     log_error(
@@ -143,10 +156,12 @@ def generate_project(prompt, request_id=None, job_id=None):
     return {
         "status": "failed",
         "project_name": project_name,
+        "files": files,
         "steps": steps,
         "warnings": warnings,
         "errors": errors,
-        "duration": duration
+        "duration": duration,
+        "dependencies": dependency_result,
     }
     
 

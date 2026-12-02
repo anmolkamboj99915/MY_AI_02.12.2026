@@ -143,7 +143,13 @@ class CodeGenerator(BaseCodeGenerator):
             return None
 
     def _safe_context(self, context):
-        return context if isinstance(context, dict) else {}
+        if isinstance(context, dict):
+            return context
+
+        if isinstance(context, str) and context.strip():
+            return {"project_context": context.strip()}
+
+        return {}
 
     def _extract_features(self, plan, project_context):
         features = []

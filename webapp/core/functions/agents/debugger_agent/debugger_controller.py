@@ -192,6 +192,21 @@ class DebuggerAgent:
         )
 
 
+    def debug(self, project_path, errors, project_context="", request_id=None):
+        """Expose the legacy diagnosis contract used by project_service."""
+        debugger = getattr(self, "v1", None)
+        debug_method = getattr(debugger, "debug", None)
+        if not callable(debug_method):
+            raise RuntimeError("Legacy debugger debug() method is unavailable")
+
+        return debug_method(
+            project_path,
+            errors,
+            project_context=project_context,
+            request_id=request_id,
+        )
+
+
     def _single_pass(self, project_path, files=None, features=None, request_id=None):
 
         try:

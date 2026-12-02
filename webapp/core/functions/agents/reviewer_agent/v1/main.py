@@ -42,13 +42,14 @@ class ReviewerAgent:
             # ---------------- LLM ----------------
             response = call_llm(self.llm, prompt, file_path, request_id)
             if not response:
-                continue
+                raise RuntimeError(f"Reviewer returned an empty LLM response for {file_path}")
 
             # ---------------- PARSE ----------------
             parsed_issues = parse_response(response, file_path, request_id)
+            if not isinstance(parsed_issues, list):
+                raise RuntimeError(f"Reviewer returned an invalid issue list for {file_path}")
 
-            if isinstance(parsed_issues, list):
-                issues.extend(parsed_issues)
+            issues.extend(parsed_issues)
 
         log_info(
             f"Reviewer complete → {len(issues)} issues found",

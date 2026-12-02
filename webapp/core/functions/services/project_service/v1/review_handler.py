@@ -1,47 +1,87 @@
 import os
 
 
-def run_reviewer(components, project_name, files, context, prompt, steps, warnings, request_id=None):
+def _failed_review(code, warnings):
+    warnings.append(code)
+    return {
+        "status": "failed",
+        "issues": [],
+        "errors": [code],
+    }
 
+
+def run_reviewer(components, project_name, files, context, prompt, steps, warnings, request_id=None):
     steps.append("reviewer")
 
-    if "reviewer" not in components:
-        warnings.append("MISSING_REVIEWER")
-        return {"issues": []}
+    reviewer = components.get("reviewer") if isinstance(components, dict) else None
+    if reviewer is None or not callable(getattr(reviewer, "review", None)):
+        return _failed_review("MISSING_REVIEWER", warnings)
 
-    if not files or not isinstance(files, (list, tuple, set)):
-        return {"issues": []}
+    if not isinstance(project_name, str) or not project_name.strip():
+        return _failed_review("INVALID_PROJECT_PATH", warnings)
 
+    if not isinstance(files, (list, tuple, set)) or not files:
+        return _failed_review("NO_REVIEW_FILES", warnings)
+
+    base_path = os.path.realpath(project_name)
     files_data = []
-
-    base_path = os.path.abspath(project_name)
+    file_errors = []
 
     for file_path in files:
-        try:
-            full_path = os.path.abspath(os.path.join(project_name, file_path))
-
-            if not full_path.startswith(base_path):
-                continue
-
-            if os.path.exists(full_path):
-                try:
-                    with open(full_path, "r", encoding="utf-8") as f:
-                        files_data.append({"path": full_path, "content": f.read()})
-                except Exception:
-                    warnings.append(f"File read failed → {file_path}")
-                    continue
-        except Exception:
+        if not isinstance(file_path, str) or not file_path.strip():
+            file_errors.append("INVALID_REVIEW_FILE_PATH")
             continue
 
+        full_path = os.path.realpath(os.path.join(base_path, file_path))
+
+        try:
+            if os.path.commonpath([base_path, full_path]) != base_path:
+                file_errors.append("REVIEW_FILE_OUTSIDE_PROJECT")
+                continue
+        except ValueError:
+            file_errors.append("REVIEW_FILE_OUTSIDE_PROJECT")
+            continue
+
+        if not os.path.isfile(full_path):
+            file_errors.append("REVIEW_FILE_MISSING")
+            continue
+
+        try:
+            with open(full_path, "r", encoding="utf-8") as file_handle:
+                files_data.append({
+                    "path": full_path,
+                    "content": file_handle.read(),
+                })
+        except (OSError, UnicodeError):
+            file_errors.append("REVIEW_FILE_READ_FAILED")
+
+    if file_errors:
+        return _failed_review("REVIEW_INPUT_INCOMPLETE", warnings)
+
+    if not files_data:
+        return _failed_review("NO_REVIEWABLE_FILES", warnings)
+
     try:
-        result = components["reviewer"].review(files_data, context)
+        result = reviewer.review(
+            files_data,
+            context,
+            request_id=request_id,
+        )
     except Exception:
-        return {"issues": []}
+        return _failed_review("REVIEWER_EXECUTION_FAILED", warnings)
 
-    if not isinstance(result, dict):
-        return {"issues": []}
+    if not isinstance(result, dict) or not isinstance(result.get("issues"), list):
+        return _failed_review("INVALID_REVIEWER_RESPONSE", warnings)
 
-    if result.get("issues"):
-        warnings.append(f"Reviewer issues: {len(result['issues'])}")
+    issues = result["issues"]
+    if any(not isinstance(issue, dict) for issue in issues):
+        return _failed_review("INVALID_REVIEW_ISSUE", warnings)
 
-    return result
+    if issues:
+        warnings.append(f"Reviewer issues: {len(issues)}")
+
+    return {
+        "status": "success",
+        "issues": issues,
+        "errors": [],
+    }
