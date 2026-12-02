@@ -48,6 +48,35 @@ def run_validation_and_fix(
     validator = components["validator"]
     fixer = components["fixer"]
 
+    review_result = run_reviewer(
+        components,
+        project_name,
+        files,
+        context,
+        prompt,
+        steps,
+        warnings,
+        request_id
+    )
+
+    if not isinstance(review_result, dict) or review_result.get("status") != "success":
+        review_errors = (
+            review_result.get("errors", [])
+            if isinstance(review_result, dict)
+            else ["INVALID_REVIEWER_RESPONSE"]
+        )
+        errors.extend(str(error) for error in review_errors)
+        log_error(
+            "Reviewer did not complete successfully",
+            request_id=request_id,
+            job_id=job_id
+        )
+        return {
+            "valid": False,
+            "errors": ["REVIEWER_FAILED"],
+            "review_errors": review_errors,
+        }
+
     max_attempts = 3
     validation = {"valid": False, "errors": []}
 
