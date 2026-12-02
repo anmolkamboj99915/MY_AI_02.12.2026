@@ -16,6 +16,10 @@ from .views.v1.utils import (
 )
 
 
+def response_json(response):
+    return json.loads(response.content.decode("utf-8"))
+
+
 class GenerateRequestValidationTests(SimpleTestCase):
     def setUp(self):
         self.factory = RequestFactory()
@@ -91,28 +95,28 @@ class GenerateRequestValidationTests(SimpleTestCase):
 
         self.assertIsNone(prompt)
         self.assertEqual(error.status_code, 400)
-        self.assertEqual(error.json()["message"], "JSON body must be an object")
+        self.assertEqual(response_json(error)["message"], "JSON body must be an object")
 
     def test_rejects_non_string_prompt(self):
         prompt, error = validate_prompt({"prompt": 123}, self.request_id)
 
         self.assertIsNone(prompt)
         self.assertEqual(error.status_code, 400)
-        self.assertEqual(error.json()["message"], "Prompt must be a string")
+        self.assertEqual(response_json(error)["message"], "Prompt must be a string")
 
     def test_rejects_whitespace_only_prompt(self):
         prompt, error = validate_prompt({"prompt": "   "}, self.request_id)
 
         self.assertIsNone(prompt)
         self.assertEqual(error.status_code, 400)
-        self.assertEqual(error.json()["message"], "Prompt is required")
+        self.assertEqual(response_json(error)["message"], "Prompt is required")
 
     def test_rejects_missing_prompt(self):
         prompt, error = validate_prompt({}, self.request_id)
 
         self.assertIsNone(prompt)
         self.assertEqual(error.status_code, 400)
-        self.assertEqual(error.json()["message"], "Prompt is required")
+        self.assertEqual(response_json(error)["message"], "Prompt is required")
 
     def test_preserves_valid_prompt_without_mutation(self):
         expected = "  Build a Django application  "
@@ -142,7 +146,7 @@ class GenerateViewDispatchTests(SimpleTestCase):
             response = generate_request(self.make_valid_request())
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["status"], "accepted")
+        self.assertEqual(response_json(response)["status"], "accepted")
         create_job.assert_called_once()
         thread_class.return_value.start.assert_called_once()
 
@@ -156,7 +160,7 @@ class GenerateViewDispatchTests(SimpleTestCase):
             response = generate_request(self.make_valid_request())
 
         self.assertEqual(response.status_code, 500)
-        self.assertEqual(response.json()["status"], "error")
+        self.assertEqual(response_json(response)["status"], "error")
         create_job.assert_called_once()
         fail_job.assert_called_once()
         self.assertIn("Background worker dispatch failed", fail_job.call_args.args[1])
@@ -208,7 +212,7 @@ class JobStatusViewTests(SimpleTestCase):
             response = read_job_status(request, "job-1")
 
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json()["message"], "Job not found")
+        self.assertEqual(response_json(response)["message"], "Job not found")
 
     def test_returns_existing_job_state(self):
         request = self.factory.get("/api/generate/status/job-1/")
@@ -221,7 +225,7 @@ class JobStatusViewTests(SimpleTestCase):
             response = read_job_status(request, "job-1")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["job"], job)
+        self.assertEqual(response_json(response)["job"], job)
 
 
 
