@@ -41,18 +41,54 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
 
     folders = plan.get("folders", []) or []
 
-    files = [
-        f.get("path") if isinstance(f, dict) and f.get("path")
-        else f for f in plan.get("files", []) if f
-    ]
+    raw_files = plan.get("files")
+    if not isinstance(raw_files, list) or not raw_files:
+        log_error("Plan contains no files to build", request_id=request_id)
+        errors.append("PLAN_HAS_NO_FILES")
+        return None
 
-    files = [
-        f for f in files
-        if isinstance(f, str) and f.strip()
-    ]
+    files = []
+    seen_paths = set()
+    invalid_entries = []
+    duplicate_paths = []
+
+    for index, file_entry in enumerate(raw_files):
+        file_path = (
+            file_entry.get("path")
+            if isinstance(file_entry, dict)
+            else file_entry
+        )
+
+        if not isinstance(file_path, str) or not file_path.strip():
+            invalid_entries.append(index)
+            continue
+
+        normalized_path = os.path.normpath(file_path.strip().replace("\\", "/")).lower()
+        if normalized_path in seen_paths:
+            duplicate_paths.append(file_path)
+            continue
+
+        seen_paths.add(normalized_path)
+        files.append(file_path.strip())
+
+    if invalid_entries:
+        log_error(
+            f"Plan contains invalid file entries at indexes {invalid_entries}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_INVALID_FILE_ENTRIES")
+        return None
+
+    if duplicate_paths:
+        log_error(
+            f"Plan contains duplicate file paths: {duplicate_paths}",
+            request_id=request_id
+        )
+        errors.append("PLAN_HAS_DUPLICATE_FILE_PATHS")
+        return None
 
     if not files:
-        log_error("Plan contains no files to build", request_id=request_id)
+        log_error("Plan contains no valid files to build", request_id=request_id)
         errors.append("PLAN_HAS_NO_FILES")
         return None
 
