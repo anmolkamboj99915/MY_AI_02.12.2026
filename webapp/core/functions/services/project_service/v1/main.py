@@ -57,6 +57,20 @@ def generate_project(prompt, request_id=None, job_id=None):
 
     files = build_result.get("files", [])
     project_context = build_result.get("context", "")
+    dependency_result = build_result.get("dependencies", {
+        "status": "unknown",
+        "errors": ["DEPENDENCY_RESULT_MISSING"],
+    })
+
+    if (
+        not isinstance(dependency_result, dict)
+        or dependency_result.get("status") != "success"
+    ):
+        warnings.append("Dependency manifest generation failed or returned no status.")
+    elif dependency_result.get("path") and dependency_result.get("dependencies"):
+        warnings.append(
+            "Dependency manifest prepared; packages were not installed or runtime-verified."
+        )
 
     # Reviewer execution and refresh are owned by validation_handler.\n    # ================= VALIDATE + FIX LOOP =================
     validation_result = run_validation_and_fix(
@@ -120,7 +134,8 @@ def generate_project(prompt, request_id=None, job_id=None):
             "steps": steps,
             "warnings": warnings,
             "errors": errors,
-            "duration": duration
+            "duration": duration,
+            "dependencies": dependency_result,
         }
 
     log_error(
@@ -135,7 +150,8 @@ def generate_project(prompt, request_id=None, job_id=None):
         "steps": steps,
         "warnings": warnings,
         "errors": errors,
-        "duration": duration
+        "duration": duration,
+        "dependencies": dependency_result,
     }
     
 
