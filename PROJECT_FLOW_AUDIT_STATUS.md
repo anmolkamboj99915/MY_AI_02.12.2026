@@ -12,7 +12,7 @@ Last updated: 2026-12-02
 |---|---|---|---|
 | 1 | User entry / API route | Traced; security review open | Route chain is recorded below. No frontend UI is present in the canonical `webapp` tree. Authentication and rate limiting are not enforced at the generation endpoint; intended access policy must be decided. |
 | 2 | Request validation and normalization | Fix implemented; runtime tests pending | Prompt validator now rejects non-object JSON, non-string prompts, and whitespace-only prompts. Eleven request-validation tests were added. Django tests have not been run in this execution environment. |
-| 3 | Job creation and lifecycle | In progress; dispatch-failure fix added | Confirmed duplicate idempotent creation, in-memory storage and daemon-thread dispatch. A worker-start exception now marks the job failed; two targeted dispatch tests were added. Runtime execution remains pending. Continue with transitions, concurrency and status behavior. |
+| 3 | Job creation and lifecycle | In progress; dispatch and result-gate fixes added | Worker-start exceptions now mark the job failed. Only an explicit `status='success'` generation result can complete a job; failed/unknown/non-dictionary results fail. Job-status and result-contract tests were added. Runtime execution remains pending. |
 | 4–15 | Downstream generation flow | Not started in this pass | Validate each stage against current source before making changes. |
 
 ## Stage 1 — verified route chain
@@ -48,7 +48,7 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover method, content type, empty/malformed/invalid-UTF-8 JSON, JSON object shape, prompt type, blank/missing prompt, valid prompt preservation, and worker dispatch success/failure. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (14 test methods across these files).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (21 test methods across these files).
 
 **Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
 
@@ -58,7 +58,9 @@ Regression tests added in `webapp/apps/generator/tests.py` cover method, content
 - `job_initializer.py` calls `JobManager.create_job()` again. `JobManager.create_job()` detects an existing ID and returns the existing job rather than resetting it, so this is redundant and logs a warning but is not currently a state-reset defect.
 - `job_manager/v1/store.py` stores jobs in the process-local `JOBS = {}` dictionary. State is not durable across restarts and is not shared between worker processes.
 - The view dispatches a daemon thread. Process shutdown can interrupt work; durable retry, cancellation and backpressure are not provided by this mechanism.
-- A thread-start exception occurred after the pending job was created. This branch now calls `JobManager.fail_job()` before returning the existing HTTP 500 response. Two targeted tests cover successful dispatch and dispatch failure; both remain unexecuted until a Django-enabled environment is available.
+- A thread-start exception occurred after the pending job was created. This branch now calls `JobManager.fail_job()` before returning the existing HTTP 500 response.
+- `generate_project()` returns an explicit `success` or `failed` status. `job_executor.py` now treats only a dictionary with `status='success'` as completion; failed, unknown-status and non-dictionary results mark the job failed. The task wrapper no longer logs a returned failure as a successful completion.
+- Regression coverage now includes dispatch success/failure, job-status HTTP behavior and explicit generation-result acceptance.
 
 ## Local verification commands
 
