@@ -3,4 +3,4 @@ from django.apps import AppConfig
 
 class GeneratorConfig(AppConfig):
     default_auto_field = 'django.db.models.BigAutoField'
-    name = 'webapp.apps.generator'
+    name = 'apps.generator'
