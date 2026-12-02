@@ -750,3 +750,24 @@ class ProjectBuilderFileAccountingTests(SimpleTestCase):
             result["failure_reasons"]["README"],
             "File path rejected by builder",
         )
+
+
+class CodeGeneratorProjectContextTests(SimpleTestCase):
+    def test_v7_preserves_builder_string_project_context(self):
+        from core.functions.agents.code_generator.v7.code_generator import (
+            CodeGenerator as CodeGeneratorV7,
+        )
+
+        generator = CodeGeneratorV7.__new__(CodeGeneratorV7)
+        generator.memory = None
+        generator.intelligence = None
+        project_context = (
+            "{'project_name': 'demo', 'files': ['manage.py', 'apps/core.py']}"
+        )
+
+        enriched_context = generator._enrich_context(None, project_context)
+
+        self.assertEqual(
+            enriched_context["project_context"],
+            project_context,
+        )
