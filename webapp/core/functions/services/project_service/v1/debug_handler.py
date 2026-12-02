@@ -125,7 +125,7 @@ def run_debugger(
             components["fixer"].fix(
                 project_name,
                 diagnosis,
-                context,
+                project_context=context,
                 request_id=request_id
             )
 
