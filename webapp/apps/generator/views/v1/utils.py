@@ -5,18 +5,22 @@ from django.http import JsonResponse
 def validate_post_request(request, request_id):
     """Return an error response unless the request uses POST."""
     if request.method != "POST":
-        return JsonResponse({
+        response = JsonResponse({
             "status": "error",
             "request_id": request_id,
             "message": "Only POST allowed"
         }, status=405)
+        response["Allow"] = "POST"
+        return response
     return None
 
 
 def validate_json_request(request, request_id):
     """Return an error response unless the request declares JSON content."""
-    content_type = request.content_type or request.META.get("CONTENT_TYPE", "")
-    if "application/json" not in content_type:
+    content_type = (
+        request.content_type or request.META.get("CONTENT_TYPE", "")
+    ).strip().lower()
+    if content_type != "application/json":
         return JsonResponse({
             "status": "error",
             "request_id": request_id,
@@ -68,8 +72,10 @@ def validate_prompt(body, request_id):
 
 def method_not_allowed(request_id):
     """Build the standard response for a request using an unsupported method."""
-    return JsonResponse({
+    response = JsonResponse({
         "status": "error",
         "request_id": request_id,
         "message": "Only GET allowed"
     }, status=405)
+    response["Allow"] = "GET"
+    return response
