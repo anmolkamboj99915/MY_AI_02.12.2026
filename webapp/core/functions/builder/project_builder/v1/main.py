@@ -59,19 +59,24 @@ class ProjectBuilder:
         failed_files = []
         failure_reasons = {}
 
-        for file_obj in files:
+        for file_index, file_obj in enumerate(files):
 
             if isinstance(file_obj, dict):
                 file_path = file_obj.get("path")
-                if not isinstance(file_path, str) or not file_path.strip():
-                    continue
             else:
                 file_path = file_obj
-                if not isinstance(file_path, str) or not file_path.strip():
-                    continue
 
+            if not isinstance(file_path, str) or not file_path.strip():
+                failure_key = f"<entry:{file_index}>"
+                failed_files.append(failure_key)
+                failure_reasons[failure_key] = "Invalid file path entry"
+                continue
+
+            original_file_path = file_path
             file_path, skip = prepare_file_path(file_path, request_id, job_id)
             if skip:
+                failed_files.append(original_file_path)
+                failure_reasons[original_file_path] = "File path rejected by builder"
                 continue
 
             full_path = os.path.normpath(os.path.join(project_name, file_path))
