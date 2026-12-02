@@ -4,6 +4,7 @@ from unittest.mock import patch
 from django.test import RequestFactory, SimpleTestCase
 
 from .views.v1.generate_view import generate as generate_request
+from .views.v1.status_view import job_status as read_job_status
 from .views.v1.utils import (
     parse_json_body,
     validate_json_request,
@@ -156,3 +157,43 @@ class GenerateViewDispatchTests(SimpleTestCase):
         create_job.assert_called_once()
         fail_job.assert_called_once()
         self.assertIn("Background worker dispatch failed", fail_job.call_args.args[1])
+
+
+
+class JobStatusViewTests(SimpleTestCase):
+    def setUp(self):
+        self.factory = RequestFactory()
+
+    def test_rejects_non_get_method(self):
+        request = self.factory.post("/api/generate/status/job-1/")
+
+        with patch("apps.generator.views.v1.status_view.JobManager.get_job") as get_job:
+            response = read_job_status(request, "job-1")
+
+        self.assertEqual(response.status_code, 405)
+        get_job.assert_not_called()
+
+    def test_returns_not_found_for_unknown_job(self):
+        request = self.factory.get("/api/generate/status/job-1/")
+
+        with patch(
+            "apps.generator.views.v1.status_view.JobManager.get_job",
+            return_value=None,
+        ):
+            response = read_job_status(request, "job-1")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json()["message"], "Job not found")
+
+    def test_returns_existing_job_state(self):
+        request = self.factory.get("/api/generate/status/job-1/")
+        job = {"job_id": "job-1", "status": "running", "progress": "starting"}
+
+        with patch(
+            "apps.generator.views.v1.status_view.JobManager.get_job",
+            return_value=job,
+        ):
+            response = read_job_status(request, "job-1")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["job"], job)
