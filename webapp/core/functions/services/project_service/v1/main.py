@@ -82,7 +82,8 @@ def generate_project(prompt, request_id=None, job_id=None):
         warnings,
         errors,
         request_id,
-        job_id
+        job_id,
+        files=files
     )
 
     if not isinstance(validation_result, dict):
@@ -113,7 +114,8 @@ def generate_project(prompt, request_id=None, job_id=None):
                 warnings,
                 errors,
                 request_id,
-                job_id
+                job_id,
+                files=files
             )
 
     # ================= FINAL RESULT =================
