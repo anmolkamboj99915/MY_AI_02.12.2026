@@ -11,18 +11,18 @@ Last updated: 2026-12-02
 | Stage | Scope | Status | Evidence / remaining work |
 |---|---|---|---|
 | 1 | User entry / API route | Traced; security review open | Route chain is recorded below. No frontend UI is present in the canonical `webapp` tree. Authentication and rate limiting are not enforced at the generation endpoint; intended access policy must be decided. |
-| 2 | Request validation and normalization | Fix implemented; runtime tests pending | Exact JSON media type, JSON object and non-blank string prompt are enforced; 405 responses include `Allow`. Thirteen request/HTTP contract tests are present. |
-| 3 | Job creation and lifecycle | In progress; failure/result gates added | Dispatch/initialization failures now mark jobs failed; only explicit generation success completes. Status/result tests are present. In-memory persistence, ownership, retention and transition policy remain open. |
+| 2 | Request validation and normalization | Implemented; CI verified | Exact JSON media type, JSON object and non-blank string prompt are enforced; 405 responses include `Allow`. Thirteen request/HTTP contract tests are present. |
+| 3 | Job creation and lifecycle | Failure/result safeguards implemented; targeted CI tests pass | Dispatch/initialization failures now mark jobs failed; only explicit generation success completes. Status/result tests are present. In-memory persistence, ownership, retention and transition policy remain open. |
 | 4 | Background dispatch / orchestration | Architecture reviewed; redesign pending | One daemon thread is created per request. No bounded worker pool, durable queue, backpressure or cancellation. Do not select a replacement until deployment/persistence requirements are agreed. |
 | 5 | Component initialization | Partial review complete | Constructors and required component map inspected. `FixerAgent` import fallback to `None` causes initialization to raise rather than silently continuing; validate method availability/constructor contracts next. |
-| 6 | LLM provider routing/configuration | Provider config and retry fixes implemented; runtime tests pending | `.env` is optional, environment values take precedence, and OpenAI is not required when OpenRouter/Mistral is configured. Retry order now uses only configured providers. OpenRouter-only initialization and mocked fallback tests are present; no live provider call performed. |
+| 6 | LLM provider routing/configuration | Provider config and retry fixes implemented; CI tests pass | `.env` is optional, environment values take precedence, and OpenAI is not required when OpenRouter/Mistral is configured. Retry order now uses only configured providers. OpenRouter-only initialization and mocked fallback tests are present; no live provider call performed. |
 | 7 | Planner | Partial review complete | `PlannerAgent.create_plan()` validates project_name and non-empty files list; orchestration merges per-goal results and falls back to base planner. Full schema/graph quality and multi-goal conflict handling still need audit. |
-| 8 | Code generation / builder writes | File-list, context and stage-ownership fixes implemented; runtime tests pending | `run_builder()` rejects malformed/duplicate entries, records skipped paths as failures and passes actual successful file inventory. CodeGenerator v7 preserves planner context. Validation/debugging now run once in the service layer, not in both builder and service. |
-| 9 | Dependency resolution | Manifest merge/scanner improvements implemented; runtime tests pending | Existing pinned requirements are preserved; AST extraction ignores comments/strings, maps common import names and filters stdlib, local modules and virtualenv directories. Structured manifest status reaches the generation response. Packages are not installed or runtime-verified. |
+| 8 | Code generation / builder writes | File-list, context and stage-ownership fixes implemented; CI tests pass | `run_builder()` rejects malformed/duplicate entries, records skipped paths as failures and passes actual successful file inventory. CodeGenerator v7 preserves planner context. Validation/debugging now run once in the service layer, not in both builder and service. |
+| 9 | Dependency resolution | Manifest merge/scanner improvements implemented; CI tests pass; runtime install remains open | Existing pinned requirements are preserved; AST extraction ignores comments/strings, maps common import names and filters stdlib, local modules and virtualenv directories. Structured manifest status reaches the generation response. Packages are not installed or runtime-verified. |
 | 10 | Static/structural validation | Partial review complete | ProjectValidator checks Python syntax, Django structure and `manage.py check` for detected Django projects. It is not a full runtime or project test-suite acceptance gate. |
-| 11 | Debugger/fixer | Controller and fixer contracts repaired; runtime tests pending | Active controller exposes the diagnosis `debug()` adapter; fixer context uses the correct named parameter. Builder-side duplicate validation/debugging was removed. Continue auditing repair result handling, test-runner integration and sandbox limits. |
-| 12 | Reviewer | Fail-closed/parser fixes implemented; runtime tests pending | Nested reviewer JSON parsing corrected; empty/malformed LLM responses and incomplete file inputs fail closed; actual generated file list is used for initial/post-fix review. |
-| 13 | Final validation/acceptance | Reviewer blocker gate tightened; runtime tests pending | Unresolved reviewer issues now return `valid=false`, including after repair. Independent test/dependency/artifact acceptance still needs audit. |
+| 11 | Debugger/fixer | Controller and fixer contracts repaired; CI tests pass; sandbox review remains open | Active controller exposes the diagnosis `debug()` adapter; fixer context uses the correct named parameter. Builder-side duplicate validation/debugging was removed. Continue auditing repair result handling, test-runner integration and sandbox limits. |
+| 12 | Reviewer | Fail-closed/parser fixes implemented; CI tests pass | Nested reviewer JSON parsing corrected; empty/malformed LLM responses and incomplete file inputs fail closed; actual generated file list is used for initial/post-fix review. |
+| 13 | Final validation/acceptance | Reviewer blocker gate implemented and CI-tested; broader E2E acceptance remains open | Unresolved reviewer issues now return `valid=false`, including after repair. Independent test/dependency/artifact acceptance still needs audit. |
 | 14–15 | Artifact delivery and E2E/production readiness | Not yet audited | Continue after earlier stages are verified. |
 
 ## Stage 1 — verified route chain
@@ -40,7 +40,7 @@ The canonical Django project is `webapp/`, not the archived `webapp - Copy/` sna
 
 ### Stage 1 finding
 
-- CI follow-up: `GeneratorConfig.name` initially used `webapp.apps.generator` while the project imports apps from the `webapp/` base directory as `apps.generator`. Fixed to `apps.generator`. The apps root also lacked `webapp/apps/__init__.py`, which caused unittest discovery to treat `apps` as a namespace package with no `__file__`; an empty package initializer was added. Latest GitHub Actions run is pending.
+- CI follow-up: `GeneratorConfig.name` initially used `webapp.apps.generator` while the project imports apps from the `webapp/` base directory as `apps.generator`. Fixed to `apps.generator`. The apps root also lacked `webapp/apps/__init__.py`, which caused unittest discovery to treat `apps` as a namespace package with no `__file__`; an empty package initializer was added. Latest GitHub Actions run `46862567639` completed successfully on commit `e9009e89c7a95ba50b0fea066b0f174975f38011`: `python manage.py check` passed and all 50 tests passed (`Ran 50 tests ... OK`).
 
 - **P1 — generation endpoint has no authentication or throttling gate.** The URL routes directly to a plain Django view. `AuthenticationMiddleware` attaches the user to the request but does not require login. The endpoint does not declare a permission check or request-rate throttle. If exposed publicly, anonymous requests can create generation jobs and consume model resources. Do not add an auth scheme until the intended public/private access policy is confirmed.
 - **P2 — raw prompt content was written to application logs.** Fixed on this branch: `generate_view.py` now logs only the request ID and prompt length. A regression test checks that the raw prompt is not present in the logging calls. Other downstream log sites will be checked during the agent/service stages.
@@ -63,7 +63,7 @@ The validator now requires a JSON object and a non-empty string prompt. A valid 
 
 Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (50 test methods across these files: 49 generator tests and 1 dashboard route test).
 
-**Validation status:** GitHub Actions is now running the checks in Python 3.12 with dependencies installed from `webapp/requirements.txt`. The first CI run exposed an incorrect `GeneratorConfig.name`; this was fixed from `webapp.apps.generator` to `apps.generator`, after which `python manage.py check` passed. The next run reached test discovery but exposed that `webapp/apps/` had no `__init__.py`; an empty package initializer has now been added. The latest CI run is pending, so the test suite is not yet marked passed.
+**Validation status:** GitHub Actions ran with Python 3.12 and dependencies from `webapp/requirements.txt`. `python manage.py check` passed with no issues, and `python manage.py test apps.generator apps.health --verbosity 2` passed all 50 tests. The first CI runs exposed and helped fix `GeneratorConfig.name`, the missing `webapp/apps/__init__.py`, and test-fixture issues. Latest passing run: `46862567639`.
 
 ## Stage 3 — initial lifecycle observations
 
@@ -102,7 +102,7 @@ Confirmed and fixed on this branch:
 - `retry_handler.call_with_retry()` previously tried a hard-coded list of all providers, even when some were not configured. It now retries only the current `LLMClient.providers` list, preserving its configured priority order. Tests cover OpenRouter-to-Mistral fallback and confirm an OpenRouter-only client does not attempt OpenAI/Mistral.
 - `LLMClient` supports `openai_client=None` when only OpenRouter or Mistral is configured; an OpenRouter-only initialization regression test was added. The test mocks provider health-check; it does not perform a live network call.
 
-Not yet audited: all component constructors/method contracts, provider-specific model settings, response normalization/retry semantics, provider errors and downstream log redaction.
+Still open: all component constructor/method contracts, provider-specific model settings, response normalization/error semantics, and downstream log redaction. Provider config/retry regression tests passed in CI; no live provider call was performed.
 
 ## Stage 12–13 — reviewer and acceptance repairs
 
@@ -117,7 +117,7 @@ Confirmed against the active package exports:
 - The active DebuggerAgent controller exposed analyze() but lacked the debug() method called by project_service/debug_handler.py. It now exposes debug() by delegating to its existing self.v1.debug() method; a contract test verifies the signature and diagnoses result.
 - Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers, post-fix reviewer blockers, debugger/fixer argument binding, active debugger adapter, OpenRouter-only provider initialization and configured-provider retry/fallback.
 
-Runtime validation is pending. The Django test suite must be executed locally before marking these fixes verified.
+Runtime validation for the targeted Django suite is confirmed in GitHub Actions: all 50 tests passed. Full project end-to-end generation with a live LLM provider, real package installation and isolated generated-code execution has not yet been run.
 
 ## Local verification commands
 
