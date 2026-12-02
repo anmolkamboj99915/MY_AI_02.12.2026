@@ -1,5 +1,4 @@
 import json
-import os
 import tempfile
 from pathlib import Path
 from unittest.mock import ANY, Mock, patch
@@ -412,7 +411,7 @@ class ReviewHandlerFailClosedTests(SimpleTestCase):
     def test_missing_generated_file_fails_review(self):
         reviewer = Mock()
 
-        result, _ = self.run_review(reviewer, files=("missing.py",))
+        result, _ = self.run_review(reviewer, files=("missing.py",), create_files=False)
 
         self.assertEqual(result["status"], "failed")
         self.assertEqual(result["errors"], ["REVIEW_INPUT_INCOMPLETE"])
