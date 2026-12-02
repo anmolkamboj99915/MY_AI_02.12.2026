@@ -874,3 +874,51 @@ from yaml import safe_load
             manager.filter_dependencies()
 
         self.assertEqual(manager.dependencies, {"requests"})
+
+
+class BuildStageOwnershipTests(SimpleTestCase):
+    def test_builder_stage_does_not_run_validation_or_debugging(self):
+        from core.functions.services.project_service.v1.build_handler import run_builder
+
+        builder = Mock()
+        dependency_result = {
+            "status": "success",
+            "path": "projects/demo/requirements.txt",
+            "dependencies": ["requests"],
+            "added": ["requests"],
+        }
+        builder.build.return_value = {
+            "total": 1,
+            "success": ["manage.py"],
+            "failed": [],
+            "dependencies": dependency_result,
+        }
+        components = {
+            "builder": builder,
+            "generator": Mock(),
+        }
+
+        with (
+            patch("core.functions.services.project_service.v1.build_handler.os.makedirs"),
+            patch("core.functions.services.project_service.v1.build_handler.os.listdir", return_value=[]),
+            patch("core.functions.services.project_service.v1.build_handler.os.path.isdir", return_value=False),
+            patch("core.functions.services.project_service.v1.build_handler.os.path.exists", return_value=False),
+        ):
+            result = run_builder(
+                components,
+                {
+                    "project_name": "demo",
+                    "folders": [],
+                    "files": ["manage.py"],
+                },
+                "Build a Django app",
+                [],
+                [],
+                "request-1",
+            )
+
+        self.assertEqual(result["files"], ["manage.py"])
+        self.assertEqual(result["dependencies"], dependency_result)
+        builder.build.assert_called_once()
+        self.assertNotIn("validator", components)
+        self.assertNotIn("debugger", components)
