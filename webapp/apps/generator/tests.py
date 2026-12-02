@@ -370,9 +370,9 @@ class ReviewerParserTests(SimpleTestCase):
 
 
 class ReviewHandlerFailClosedTests(SimpleTestCase):
-    def run_review(self, reviewer, files=("app.py",)):
+    def run_review(self, reviewer, files=("app.py",), create_files=True):
         with tempfile.TemporaryDirectory() as project_path:
-            for file_path in files:
+            for file_path in (files if create_files else ()):
                 if file_path.startswith("../"):
                     continue
                 full_path = Path(project_path, file_path)
