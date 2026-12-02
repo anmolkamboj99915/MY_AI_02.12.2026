@@ -33,7 +33,9 @@ def create_project_root(project_name, request_id=None):
 def create_folders(project_name, folders, request_id=None):
 
     if not isinstance(folders, list):
-        return
+        raise TypeError("folders must be a list")
+
+    abs_root = os.path.abspath(project_name)
 
     for folder in folders:
 
@@ -41,24 +43,22 @@ def create_folders(project_name, folders, request_id=None):
             folder = folder.get("name")
 
         if not isinstance(folder, str) or not folder.strip():
-            log_warning(
-                "Skipped invalid folder entry",
+            log_error(
+                "Invalid folder entry",
                 request_id=request_id
             )
-            continue
+            raise ValueError("Invalid folder entry")
+
+        full_path = os.path.normpath(os.path.join(project_name, folder))
+        abs_path = os.path.abspath(full_path)
 
         try:
-            full_path = os.path.normpath(os.path.join(project_name, folder))
-
-            abs_root = os.path.abspath(project_name)
-            abs_path = os.path.abspath(full_path)
-
-            if not os.path.commonpath([abs_root, abs_path]) == abs_root:
-                log_warning(
+            if os.path.commonpath([abs_root, abs_path]) != abs_root:
+                log_error(
                     f"Blocked unsafe folder path: {folder}",
                     request_id=request_id
                 )
-                continue
+                raise ValueError(f"Unsafe folder path: {folder}")
 
             os.makedirs(full_path, exist_ok=True)
 
@@ -72,3 +72,4 @@ def create_folders(project_name, folders, request_id=None):
                 f"Failed to create folder [{folder}] → {e}",
                 request_id=request_id
             )
+            raise
