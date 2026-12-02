@@ -14,7 +14,9 @@ Last updated: 2026-12-02
 | 2 | Request validation and normalization | Fix implemented; runtime tests pending | Exact JSON media type, JSON object and non-blank string prompt are enforced; 405 responses include `Allow`. Thirteen request/HTTP contract tests are present. |
 | 3 | Job creation and lifecycle | In progress; failure/result gates added | Dispatch/initialization failures now mark jobs failed; only explicit generation success completes. Status/result tests are present. In-memory persistence, ownership, retention and transition policy remain open. |
 | 4 | Background dispatch / orchestration | Architecture reviewed; redesign pending | One daemon thread is created per request. No bounded worker pool, durable queue, backpressure or cancellation. Do not select a replacement until deployment/persistence requirements are agreed. |
-| 5–11 | Initialization, LLM, planner, builder, dependencies, validator, debugger/fixer | Not yet audited end-to-end | Earlier preliminary findings require confirmation against active call paths before changes. |
+| 5 | Component initialization | Partial review complete | Constructors and required component map inspected. `FixerAgent` import fallback to `None` causes initialization to raise rather than silently continuing; validate method availability/constructor contracts next. |
+| 6 | LLM provider routing/configuration | Provider config fix implemented; runtime test pending | `.env` is optional, environment values take precedence, and OpenAI is no longer required when OpenRouter/Mistral is configured. OpenRouter-only initialization test is present; no live provider call performed. |
+| 7–11 | Planner, builder, dependencies, validator, debugger/fixer | Not yet audited end-to-end | Confirm active caller/callee contracts and duplicated validation/debug passes before any changes. |
 | 12 | Reviewer | Fail-closed/parser fixes implemented; runtime tests pending | Nested reviewer JSON parsing corrected; empty/malformed LLM responses and incomplete file inputs fail closed; actual generated file list is used for initial/post-fix review. |
 | 13 | Final validation/acceptance | Reviewer blocker gate tightened; runtime tests pending | Unresolved reviewer issues now return `valid=false`, including after repair. Independent test/dependency/artifact acceptance still needs audit. |
 | 14–15 | Artifact delivery and E2E/production readiness | Not yet audited | Continue after earlier stages are verified. |
@@ -53,7 +55,7 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (36 test methods across these files: 35 generator tests and 1 dashboard route test).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, success/failure result contracts, reviewer gates, debugger/fixer argument binding and OpenRouter-only initialization. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (37 test methods across these files: 36 generator tests and 1 dashboard route test).
 
 **Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
 
@@ -71,6 +73,19 @@ Regression tests added in `webapp/apps/generator/tests.py` cover request validat
 - `generate_project()` returns an explicit `success` or `failed` status. `job_executor.py` now treats only a dictionary with `status='success'` as completion; failed, unknown-status and non-dictionary results mark the job failed. The task wrapper no longer logs a returned failure as a successful completion.
 - Regression coverage now includes dispatch success/failure, initialization failure, job-status HTTP behavior, prompt-log redaction, and explicit generation-result acceptance.
 
+
+
+## Stage 5–6 — component initialization and LLM provider configuration
+
+Active call path confirmed: `init_handler.initialize_components()` creates `LLMClient`; `core/main_course/llm/llm.py` exports the v1 client; its provider manager imports `v1/utils.py`, which reads `v1/config.py`.
+
+Confirmed and fixed on this branch:
+- `config.py` no longer requires a `.env` file to exist before importing. Deployments may supply provider keys through environment variables.
+- `load_dotenv(..., override=False)` preserves environment variables supplied by the process instead of allowing `.env` to overwrite them.
+- Removed the unconditional `OPENAI_API_KEY` requirement from both `config.py` and `utils.py`. Existing `setup_providers()` remains responsible for requiring at least one configured supported provider.
+- `LLMClient` supports `openai_client=None` when only OpenRouter or Mistral is configured; an OpenRouter-only initialization regression test was added. The test mocks provider health-check; it does not perform a live network call.
+
+Not yet audited: all component constructors/method contracts, provider-specific model settings, response normalization/retry semantics, provider errors and downstream log redaction.
 
 ## Stage 12–13 — reviewer and acceptance repairs
 
