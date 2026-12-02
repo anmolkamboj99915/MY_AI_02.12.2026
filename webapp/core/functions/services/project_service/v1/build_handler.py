@@ -124,7 +124,9 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
         errors.append("BUILD_FAILED_FILES")
         return None
 
-    # Validation, review and repair are owned by project_service.main.\n\n    return {
+    # Validation, review and repair are owned by project_service.main.
+
+    return {
         "project_name": project_name,
         "files": success_files,
         "context": str(plan),
