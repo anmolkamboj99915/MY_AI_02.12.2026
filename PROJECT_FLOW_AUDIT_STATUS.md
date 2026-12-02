@@ -11,9 +11,13 @@ Last updated: 2026-12-02
 | Stage | Scope | Status | Evidence / remaining work |
 |---|---|---|---|
 | 1 | User entry / API route | Traced; security review open | Route chain is recorded below. No frontend UI is present in the canonical `webapp` tree. Authentication and rate limiting are not enforced at the generation endpoint; intended access policy must be decided. |
-| 2 | Request validation and normalization | Fix implemented; runtime tests pending | Prompt validator now rejects non-object JSON, non-string prompts, and whitespace-only prompts. Thirteen request-validation/HTTP-contract tests were added. Django tests have not been run in this execution environment. |
-| 3 | Job creation and lifecycle | In progress; dispatch and result-gate fixes added | Worker-start and worker-initialization exceptions now mark the job failed. Only an explicit `status='success'` generation result can complete a job; failed/unknown/non-dictionary results fail. Job-status, dispatch, initialization and result-contract tests were added. Runtime execution remains pending. |
-| 4–15 | Downstream generation flow | Not started in this pass | Validate each stage against current source before making changes. |
+| 2 | Request validation and normalization | Fix implemented; runtime tests pending | Exact JSON media type, JSON object and non-blank string prompt are enforced; 405 responses include `Allow`. Thirteen request/HTTP contract tests are present. |
+| 3 | Job creation and lifecycle | In progress; failure/result gates added | Dispatch/initialization failures now mark jobs failed; only explicit generation success completes. Status/result tests are present. In-memory persistence, ownership, retention and transition policy remain open. |
+| 4 | Background dispatch / orchestration | Architecture reviewed; redesign pending | One daemon thread is created per request. No bounded worker pool, durable queue, backpressure or cancellation. Do not select a replacement until deployment/persistence requirements are agreed. |
+| 5–11 | Initialization, LLM, planner, builder, dependencies, validator, debugger/fixer | Not yet audited end-to-end | Earlier preliminary findings require confirmation against active call paths before changes. |
+| 12 | Reviewer | Fail-closed/parser fixes implemented; runtime tests pending | Nested reviewer JSON parsing corrected; empty/malformed LLM responses and incomplete file inputs fail closed; actual generated file list is used for initial/post-fix review. |
+| 13 | Final validation/acceptance | Reviewer blocker gate tightened; runtime tests pending | Unresolved reviewer issues now return `valid=false`, including after repair. Independent test/dependency/artifact acceptance still needs audit. |
+| 14–15 | Artifact delivery and E2E/production readiness | Not yet audited | Continue after earlier stages are verified. |
 
 ## Stage 1 — verified route chain
 
@@ -49,7 +53,7 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (25 test methods across these files).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (35 test methods across these files: 34 generator tests and 1 dashboard route test).
 
 **Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
 
@@ -66,6 +70,20 @@ Regression tests added in `webapp/apps/generator/tests.py` cover request validat
 - `run_generation_job()` originally called `ensure_and_start_job()` outside its execution exception handler. If initialization raised, the thread could exit while the job remained pending. This branch now catches initialization failures, marks the job failed and re-raises; a targeted test was added.
 - `generate_project()` returns an explicit `success` or `failed` status. `job_executor.py` now treats only a dictionary with `status='success'` as completion; failed, unknown-status and non-dictionary results mark the job failed. The task wrapper no longer logs a returned failure as a successful completion.
 - Regression coverage now includes dispatch success/failure, initialization failure, job-status HTTP behavior, prompt-log redaction, and explicit generation-result acceptance.
+
+
+## Stage 12–13 — reviewer and acceptance repairs
+
+Confirmed against the active package exports:
+
+- The FixerAgent imported by init_handler.py is the unified top-level wrapper in fixer_agent/fixer_agent.py; its fix() signature accepts file_loader, file_writer and project_context. The earlier suspected fixer-signature mismatch was a false positive caused by comparing the caller with the legacy v1 class. No fixer signature change was made.
+- ReviewerAgent.review(files, project_context, request_id) requires a list. The previous refresh call passed project_name (a string), which the agent converted to an empty list.
+- The old reviewer parser used a non-greedy brace regex; nested issue JSON could be truncated at an inner closing brace. Parse failures and empty LLM responses could become an empty issue list.
+- run_reviewer() previously returned an empty issue list for missing components, exceptions and invalid results. It now returns explicit status=failed for missing/incomplete files, read failures, reviewer exceptions and malformed response contracts. A clean review is only status=success with a parsed issues list.
+- validation_handler.py now owns initial and post-fix review, passes the actual generated file list, and blocks success on unresolved reviewer issues. The duplicate initial reviewer call in project_service/v1/main.py was removed.
+- Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers and post-fix reviewer blockers.
+
+Runtime validation is pending. The Django test suite must be executed locally before marking these fixes verified.
 
 ## Local verification commands
 
