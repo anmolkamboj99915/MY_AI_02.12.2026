@@ -101,9 +101,38 @@ def run_validation_and_fix(
             errors.append("Invalid validator response")
             return {"valid": False, "errors": ["Invalid validator response"]}
 
-        is_valid = validation.get("valid", False)
+        is_valid = validation.get("valid")
         errors_raw = validation.get("errors")
-        validation_errors = errors_raw if isinstance(errors_raw, list) else []
+
+        if (
+            not isinstance(is_valid, bool)
+            or not isinstance(errors_raw, list)
+            or any(not isinstance(error, str) or not error.strip() for error in errors_raw)
+        ):
+            log_error(
+                "Validator returned an invalid result contract",
+                request_id=request_id,
+                job_id=job_id
+            )
+            errors.append("INVALID_VALIDATOR_RESPONSE")
+            return {
+                "valid": False,
+                "errors": ["INVALID_VALIDATOR_RESPONSE"],
+            }
+
+        if is_valid and errors_raw:
+            log_error(
+                "Validator returned valid=true with non-empty errors",
+                request_id=request_id,
+                job_id=job_id
+            )
+            errors.append("INCONSISTENT_VALIDATOR_RESPONSE")
+            return {
+                "valid": False,
+                "errors": ["INCONSISTENT_VALIDATOR_RESPONSE"],
+            }
+
+        validation_errors = errors_raw
 
         if not isinstance(review_result, dict) or review_result.get("status") != "success":
             review_errors = (
