@@ -19,25 +19,6 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
             errors.append(f"MISSING_{key.upper()}")
             return None
 
-    BASE_PROJECT_DIR = "projects"
-    os.makedirs(BASE_PROJECT_DIR, exist_ok=True)
-
-    raw_name = str(plan.get("project_name", "generated_project"))
-    safe_name = "".join(c for c in raw_name if c.isalnum() or c in ("_", "-"))
-    safe_name = safe_name or "project"
-
-    existing = [
-        d for d in os.listdir(BASE_PROJECT_DIR)
-        if os.path.isdir(os.path.join(BASE_PROJECT_DIR, d)) and d.startswith("project_")
-    ]
-
-    project_number = len(existing) + 1
-
-    while os.path.exists(os.path.join(BASE_PROJECT_DIR, f"project_{project_number}_{safe_name}")):
-        project_number += 1
-
-    project_name = os.path.join(BASE_PROJECT_DIR, f"project_{project_number}_{safe_name}")
-
     folders = plan.get("folders", []) or []
 
     raw_files = plan.get("files")
@@ -90,6 +71,26 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
         log_error("Plan contains no valid files to build", request_id=request_id)
         errors.append("PLAN_HAS_NO_FILES")
         return None
+
+    # Allocate a project directory only after the plan file list is valid.
+    BASE_PROJECT_DIR = "projects"
+    os.makedirs(BASE_PROJECT_DIR, exist_ok=True)
+
+    raw_name = str(plan.get("project_name", "generated_project"))
+    safe_name = "".join(c for c in raw_name if c.isalnum() or c in ("_", "-"))
+    safe_name = safe_name or "project"
+
+    existing = [
+        d for d in os.listdir(BASE_PROJECT_DIR)
+        if os.path.isdir(os.path.join(BASE_PROJECT_DIR, d)) and d.startswith("project_")
+    ]
+
+    project_number = len(existing) + 1
+
+    while os.path.exists(os.path.join(BASE_PROJECT_DIR, f"project_{project_number}_{safe_name}")):
+        project_number += 1
+
+    project_name = os.path.join(BASE_PROJECT_DIR, f"project_{project_number}_{safe_name}")
 
     # ================= BUILD =================
     try:
