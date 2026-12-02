@@ -40,15 +40,22 @@ def parse_json_body(request, request_id):
 
 
 def validate_prompt(body, request_id):
-    """Extract the required prompt from a decoded request body."""
+    """Extract and normalize a non-empty string prompt from a JSON object."""
+    if not isinstance(body, dict):
+        return None, JsonResponse({
+            "status": "error",
+            "request_id": request_id,
+            "message": "JSON body must be an object"
+        }, status=400)
+
     prompt = body.get("prompt")
-    if not prompt:
+    if not isinstance(prompt, str) or not prompt.strip():
         return None, JsonResponse({
             "status": "error",
             "request_id": request_id,
             "message": "Prompt is required"
         }, status=400)
-    return prompt, None
+    return prompt.strip(), None
 
 
 def method_not_allowed(request_id):
