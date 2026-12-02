@@ -147,15 +147,43 @@ def run_debugger(
                 log_error("Invalid validation result", request_id=request_id, job_id=job_id)
                 return "FAILED"
 
+            is_valid = new_validation.get("valid")
             new_errors = new_validation.get("errors")
 
-            if not new_errors:
+            if not isinstance(is_valid, bool) or not isinstance(new_errors, list):
+                log_error(
+                    "Debugger re-validation returned an invalid result contract",
+                    request_id=request_id,
+                    job_id=job_id
+                )
+                errors.append("INVALID_DEBUG_VALIDATION_RESULT")
+                return "FAILED"
+
+            if is_valid and not new_errors:
                 log_info(
                     f"[DEBUG LOOP] Resolved on attempt {attempt}",
                     request_id=request_id,
                     job_id=job_id
                 )
                 return "RESOLVED"
+
+            if not is_valid and not new_errors:
+                log_error(
+                    "Debugger re-validation failed without diagnostic errors",
+                    request_id=request_id,
+                    job_id=job_id
+                )
+                errors.append("DEBUG_VALIDATION_FAILED_WITHOUT_ERRORS")
+                return "FAILED"
+
+            if is_valid and new_errors:
+                log_error(
+                    "Debugger re-validation returned contradictory valid/errors values",
+                    request_id=request_id,
+                    job_id=job_id
+                )
+                errors.append("INCONSISTENT_DEBUG_VALIDATION_RESULT")
+                return "FAILED"
 
             raw_errors = new_errors
 
