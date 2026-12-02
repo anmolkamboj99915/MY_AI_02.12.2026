@@ -53,7 +53,7 @@ Finding fixed on this branch:
 
 The validator now requires a JSON object and a non-empty string prompt. A valid prompt is returned unchanged; this avoids modifying user-entered text. Existing “Prompt is required” behavior is retained for missing, null and blank prompts.
 
-Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (35 test methods across these files: 34 generator tests and 1 dashboard route test).
+Regression tests added in `webapp/apps/generator/tests.py` cover request validation, prompt log redaction, dispatch success/failure, job-status responses, and success/failure result contracts. A dashboard route smoke test was added in `webapp/apps/health/tests.py` (36 test methods across these files: 35 generator tests and 1 dashboard route test).
 
 **Validation status:** source and route/template wiring were statically inspected. Django is not installed in the current execution environment, so `manage.py check` and the Django test suite have not been executed. Do not mark Stage 2 verified until they pass in a Django-enabled environment.
 
@@ -81,7 +81,8 @@ Confirmed against the active package exports:
 - The old reviewer parser used a non-greedy brace regex; nested issue JSON could be truncated at an inner closing brace. Parse failures and empty LLM responses could become an empty issue list.
 - run_reviewer() previously returned an empty issue list for missing components, exceptions and invalid results. It now returns explicit status=failed for missing/incomplete files, read failures, reviewer exceptions and malformed response contracts. A clean review is only status=success with a parsed issues list.
 - validation_handler.py now owns initial and post-fix review, passes the actual generated file list, and blocks success on unresolved reviewer issues. The duplicate initial reviewer call in project_service/v1/main.py was removed.
-- Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers and post-fix reviewer blockers.
+- The debugger's fixer call also had a positional-argument mismatch: context was bound to the active FixerAgent wrapper's file_loader parameter. It now passes project_context=context explicitly, with a caller-contract test.
+- Tests cover nested JSON, valid-empty JSON, malformed JSON, reviewer failures, incomplete file input, clean review, initial reviewer blockers, post-fix reviewer blockers and debugger/fixer argument binding.
 
 Runtime validation is pending. The Django test suite must be executed locally before marking these fixes verified.
 
