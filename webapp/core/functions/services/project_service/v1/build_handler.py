@@ -1,7 +1,6 @@
 import os
 
 from core.functions.logging.logger.logger import log_error
-from .debug_handler import run_debugger
 
 
 def run_builder(components, plan, prompt, steps, errors, request_id=None):
@@ -13,7 +12,7 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
         errors.append("INVALID_PLAN")
         return None
 
-    required = ["builder", "generator", "validator"]
+    required = ["builder", "generator"]
     for key in required:
         if key not in components:
             log_error(f"Missing component → {key}", request_id=request_id)
@@ -125,33 +124,10 @@ def run_builder(components, plan, prompt, steps, errors, request_id=None):
         errors.append("BUILD_FAILED_FILES")
         return None
 
-    # ================= VALIDATE =================
-    try:
-        validation_result = components["validator"].validate(project_name)
-    except Exception as e:
-        log_error("Validation failed", exc=e, request_id=request_id)
-        errors.append(str(e))
-        return None
-
-    if isinstance(validation_result, dict) and validation_result.get("valid") and not validation_result.get("errors"):
-        debug_status = "SKIPPED"
-    else:
-        # ================= DEBUG LOOP =================
-        debug_status = run_debugger(
-            components=components,
-            project_name=project_name,
-            validation_result=validation_result,
-            context=str(plan),
-            steps=steps,
-            errors=errors,
-            request_id=request_id
-        )
-
-    return {
+    # Validation, review and repair are owned by project_service.main.\n\n    return {
         "project_name": project_name,
         "files": success_files,
         "context": str(plan),
-        "debug_status": debug_status,
         "dependencies": build_summary.get("dependencies", {
             "status": "unknown",
             "errors": ["DEPENDENCY_RESULT_MISSING"],
