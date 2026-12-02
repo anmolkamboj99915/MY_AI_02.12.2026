@@ -48,11 +48,20 @@ def generate(request):
         JobManager.create_job(job_id, request_id=request_id)
 
         # ---------------- RUN IN BACKGROUND ----------------
-        threading.Thread(
-            target=run_generation_job,
-            args=(job_id, prompt, request_id),
-            daemon=True
-        ).start()
+        try:
+            worker = threading.Thread(
+                target=run_generation_job,
+                args=(job_id, prompt, request_id),
+                daemon=True
+            )
+            worker.start()
+        except Exception as dispatch_error:
+            JobManager.fail_job(
+                job_id,
+                f"Background worker dispatch failed: {dispatch_error}",
+                request_id=request_id
+            )
+            raise
 
         logger.info(
             f"Job dispatched → {job_id}",
