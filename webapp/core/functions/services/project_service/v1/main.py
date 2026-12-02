@@ -62,11 +62,14 @@ def generate_project(prompt, request_id=None, job_id=None):
         "errors": ["DEPENDENCY_RESULT_MISSING"],
     })
 
-    if (
-        not isinstance(dependency_result, dict)
-        or dependency_result.get("status") != "success"
-    ):
+    dependency_success = (
+        isinstance(dependency_result, dict)
+        and dependency_result.get("status") == "success"
+    )
+
+    if not dependency_success:
         warnings.append("Dependency manifest generation failed or returned no status.")
+        errors.append("DEPENDENCY_MANIFEST_FAILED")
     elif dependency_result.get("path") and dependency_result.get("dependencies"):
         warnings.append(
             "Dependency manifest prepared; packages were not installed or runtime-verified."
@@ -92,7 +95,7 @@ def generate_project(prompt, request_id=None, job_id=None):
         validation_result = {"valid": False, "errors": ["Invalid validation result"]}
 
     # ================= DEBUG (FINAL ATTEMPT) =================
-    if not validation_result.get("valid"):
+    if validation_result.get("valid") is not True:
 
         debug_success = run_debugger(
             components,
@@ -123,7 +126,11 @@ def generate_project(prompt, request_id=None, job_id=None):
     # ================= FINAL RESULT =================
     duration = round(time.time() - start_time, 2)
 
-    if isinstance(validation_result, dict) and validation_result.get("valid"):
+    if (
+        isinstance(validation_result, dict)
+        and validation_result.get("valid") is True
+        and dependency_success
+    ):
         log_info(
             f"Project generation SUCCESS → {project_name} ({duration}s)",
             request_id=request_id,
