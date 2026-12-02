@@ -76,18 +76,6 @@ def run_validation_and_fix(
         errors_raw = validation.get("errors")
         validation_errors = errors_raw if isinstance(errors_raw, list) else []
 
-        # Refresh review from the actual generated file list.
-        review_result = run_reviewer(
-            components,
-            project_name,
-            files,
-            context,
-            prompt,
-            steps,
-            warnings,
-            request_id
-        )
-
         if not isinstance(review_result, dict) or review_result.get("status") != "success":
             review_errors = (
                 review_result.get("errors", [])
@@ -225,6 +213,19 @@ def run_validation_and_fix(
             warnings,
             request_id
         )
+
+        if not isinstance(review_result, dict) or review_result.get("status") != "success":
+            review_errors = (
+                review_result.get("errors", [])
+                if isinstance(review_result, dict)
+                else ["INVALID_REVIEWER_RESPONSE"]
+            )
+            errors.extend(str(error) for error in review_errors)
+            return {
+                "valid": False,
+                "errors": ["REVIEWER_FAILED"],
+                "review_errors": review_errors,
+            }
     # ---------------- FINAL FAILURE ----------------
     log_error(
         "Validation failed after max attempts",
