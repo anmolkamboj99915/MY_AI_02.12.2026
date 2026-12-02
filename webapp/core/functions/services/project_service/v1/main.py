@@ -72,7 +72,8 @@ def generate_project(prompt, request_id=None, job_id=None):
             "Dependency manifest prepared; packages were not installed or runtime-verified."
         )
 
-    # Reviewer execution and refresh are owned by validation_handler.\n    # ================= VALIDATE + FIX LOOP =================
+    # Reviewer execution and refresh are owned by validation_handler.
+    # ================= VALIDATE + FIX LOOP =================
     validation_result = run_validation_and_fix(
         components,
         project_name,
