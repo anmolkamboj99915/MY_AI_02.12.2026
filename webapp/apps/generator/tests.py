@@ -1203,3 +1203,39 @@ class PlannerGoalDependencyNormalizationTests(SimpleTestCase):
 
         self.assertEqual(context["goals"][0]["depends_on"], [])
         self.assertEqual(context["goals"][1]["depends_on"], [])
+
+
+class PlannerPerGoalGraphIsolationTests(SimpleTestCase):
+    def test_each_goal_builds_a_graph_only_from_its_own_tasks(self):
+        from core.functions.agents.planner_agent.v7.orchestration_engine import (
+            OrchestrationEngine,
+        )
+
+        engine = OrchestrationEngine.__new__(OrchestrationEngine)
+        engine.multi_goal_connector = Mock()
+        engine.task_graph_builder = Mock()
+
+        backend_graph = object()
+        frontend_graph = object()
+        engine.task_graph_builder.build.side_effect = [
+            backend_graph,
+            frontend_graph,
+        ]
+        engine.multi_goal_connector.get_tasks_for_goal.side_effect = [
+            ["backend models", "backend API"],
+            ["frontend screens"],
+        ]
+
+        first = engine._build_goal_task_graph({"goal": "backend"})
+        second = engine._build_goal_task_graph({"goal": "frontend"})
+
+        self.assertIs(first, backend_graph)
+        self.assertIs(second, frontend_graph)
+        self.assertEqual(
+            engine.task_graph_builder.build.call_args_list[0].args[0],
+            ["backend models", "backend API"],
+        )
+        self.assertEqual(
+            engine.task_graph_builder.build.call_args_list[1].args[0],
+            ["frontend screens"],
+        )
