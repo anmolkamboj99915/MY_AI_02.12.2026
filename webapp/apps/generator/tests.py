@@ -31,6 +31,7 @@ class GenerateRequestValidationTests(SimpleTestCase):
         response = validate_post_request(request, self.request_id)
 
         self.assertEqual(response.status_code, 405)
+        self.assertEqual(response["Allow"], "POST")
 
     def test_rejects_non_json_content_type(self):
         request = self.factory.post(
@@ -53,6 +54,28 @@ class GenerateRequestValidationTests(SimpleTestCase):
         response = validate_json_request(request, self.request_id)
 
         self.assertIsNone(response)
+
+    def test_accepts_case_insensitive_json_media_type(self):
+        request = self.factory.post(
+            "/api/generate/generate/",
+            data="{}",
+            content_type="Application/JSON",
+        )
+
+        response = validate_json_request(request, self.request_id)
+
+        self.assertIsNone(response)
+
+    def test_rejects_json_media_type_with_invalid_suffix(self):
+        request = self.factory.post(
+            "/api/generate/generate/",
+            data="{}",
+            content_type="application/jsonx",
+        )
+
+        response = validate_json_request(request, self.request_id)
+
+        self.assertEqual(response.status_code, 400)
 
     def test_rejects_empty_json_body(self):
         request = self.factory.post(
@@ -200,6 +223,7 @@ class JobStatusViewTests(SimpleTestCase):
             response = read_job_status(request, "job-1")
 
         self.assertEqual(response.status_code, 405)
+        self.assertEqual(response["Allow"], "GET")
         get_job.assert_not_called()
 
     def test_returns_not_found_for_unknown_job(self):
