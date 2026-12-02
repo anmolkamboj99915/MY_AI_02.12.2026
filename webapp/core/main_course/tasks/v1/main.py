@@ -26,14 +26,20 @@ def run_generation_job(job_id, prompt, request_id=None):
     try:
 
         # ---------------- EXECUTION ----------------
-        project_path = execute_generation(job_id, prompt, request_id)
+        generation_result = execute_generation(job_id, prompt, request_id)
 
-        logger.info(
-            f"Job execution completed → {job_id}",
-            extra=extra
-        )
+        if isinstance(generation_result, dict) and generation_result.get("status") == "failed":
+            logger.error(
+                f"Job execution returned failure → {job_id}",
+                extra=extra
+            )
+        else:
+            logger.info(
+                f"Job execution completed → {job_id}",
+                extra=extra
+            )
 
-        return project_path
+        return generation_result
 
     except Exception as e:
 
