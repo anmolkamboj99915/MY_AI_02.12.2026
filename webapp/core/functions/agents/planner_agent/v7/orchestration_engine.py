@@ -99,6 +99,10 @@ class OrchestrationEngine:
 
             goal_title = goal.get("goal") or goal.get("title") or ""
 
+            task_graph = self._build_goal_task_graph(goal)
+            if not isinstance(task_graph, TaskGraph) or not task_graph.nodes:
+                return None
+
             tasks = self.multi_goal_connector.get_tasks_for_goal(goal)
             if not tasks:
                 tasks = [goal_title]
@@ -110,10 +114,8 @@ class OrchestrationEngine:
             }
 
             # ---------------- GRAPH ----------------
-            if isinstance(merged_task_graph, dict) and merged_task_graph.get("nodes"):
-                task_graph = TaskGraph.from_dict(copy.deepcopy(merged_task_graph))
-            else:
-                task_graph = self.task_graph_builder.build(tasks)
+            # Each goal receives a graph built only from its own tasks.
+            # The shared graph is reserved for goal discovery/coordination.
 
             try:
                 task_graph = self.intelligence.enhance_graph(task_graph, {
@@ -363,6 +365,15 @@ class OrchestrationEngine:
     # -------------------------
     # INTERNALS
     # -------------------------
+
+    def _build_goal_task_graph(self, goal):
+        """Build a task graph scoped to one goal, not the merged multi-goal graph."""
+        tasks = self.multi_goal_connector.get_tasks_for_goal(goal)
+        if not tasks:
+            title = goal.get("goal") or goal.get("title") if isinstance(goal, dict) else None
+            tasks = [title] if isinstance(title, str) and title.strip() else []
+
+        return self.task_graph_builder.build(tasks)
 
     def _extract_goals(self, goal_data):
         if isinstance(goal_data, dict):
