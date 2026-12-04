@@ -1,2 +1,0 @@
-for running script work - 
-    python main.py --path-file path_file_for_scan/path_scanner.text

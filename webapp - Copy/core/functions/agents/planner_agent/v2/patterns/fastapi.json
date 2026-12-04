@@ -1,4 +1,0 @@
-{
-	"folders": ["app", "app/routes", "app/models"],
-	"files": [{ "path": "main.py" }, { "path": "requirements.txt" }]
-}

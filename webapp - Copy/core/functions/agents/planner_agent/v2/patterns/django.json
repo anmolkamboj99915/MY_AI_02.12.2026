@@ -1,4 +1,0 @@
-{
-	"folders": ["apps", "config", "templates"],
-	"files": [{ "path": "requirements.txt" }, { "path": ".env" }, { "path": "README.md" }]
-}

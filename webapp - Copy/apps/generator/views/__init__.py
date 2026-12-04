@@ -1,1 +1,0 @@
-from .views import generate, job_status

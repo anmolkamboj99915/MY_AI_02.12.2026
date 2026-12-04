@@ -1,6 +1,0 @@
-django
-os
-
-os
-os
-from pathlib import Path
